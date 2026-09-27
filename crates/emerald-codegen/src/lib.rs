@@ -5129,6 +5129,12 @@ struct Ctx<'a, 'ctx> {
   /// Plan 157 (Slugify & Text Sanitization): `String.slugify` — same
   /// `emerald_rt_*` single-`ptr_ty`-argument shape as `rt_string_nfc`.
   rt_string_slugify: FunctionValue<'ctx>,
+  /// Plan 156 (Text Diffing): `String.diff_lines`/`.diff_words`/
+  /// `.diff_ratio` — same `emerald_rt_*` two-`ptr_ty`-argument shape
+  /// as `string_split`, `.diff_ratio` returning `f64` like `string_to_f`.
+  rt_string_diff_lines: FunctionValue<'ctx>,
+  rt_string_diff_words: FunctionValue<'ctx>,
+  rt_string_diff_ratio: FunctionValue<'ctx>,
   /// Plan 45's Decision log: `File` reuses plan 12's `Name.method(args)`
   /// dispatch shape but is a separate, hard-coded arm in `build_method_
   /// call` — `File` is never a `ModuleDef`, so it never populates
@@ -5697,6 +5703,32 @@ struct Ctx<'a, 'ctx> {
   sqlite_begin: FunctionValue<'ctx>,
   sqlite_commit: FunctionValue<'ctx>,
   sqlite_rollback: FunctionValue<'ctx>,
+  /// Plan 138 (PostgreSQL) — `Postgres.connect`/`.close`/
+  /// `.execute_direct`/`.prepare`/`.bind_string`/`.bind_int64`/
+  /// `.bind_float64`/`.bind_boolean`/`.bind_null`/`.execute`/`.query`/
+  /// `.step`/`.column_string`/`.column_int64`/`.column_float64`/
+  /// `.column_boolean`/`.column_is_null`, wrapping the synchronous
+  /// `postgres` crate. Every handle (connection, prepared statement,
+  /// result cursor) is a bare `i64`, the identical shape `Sqlite`
+  /// immediately above uses — no `Type::Newtype` receiver, no separate
+  /// instance-method dispatch arm.
+  postgres_connect: FunctionValue<'ctx>,
+  postgres_close: FunctionValue<'ctx>,
+  postgres_execute_direct: FunctionValue<'ctx>,
+  postgres_prepare: FunctionValue<'ctx>,
+  postgres_bind_string: FunctionValue<'ctx>,
+  postgres_bind_int64: FunctionValue<'ctx>,
+  postgres_bind_float64: FunctionValue<'ctx>,
+  postgres_bind_boolean: FunctionValue<'ctx>,
+  postgres_bind_null: FunctionValue<'ctx>,
+  postgres_execute: FunctionValue<'ctx>,
+  postgres_query: FunctionValue<'ctx>,
+  postgres_step: FunctionValue<'ctx>,
+  postgres_column_string: FunctionValue<'ctx>,
+  postgres_column_int64: FunctionValue<'ctx>,
+  postgres_column_float64: FunctionValue<'ctx>,
+  postgres_column_boolean: FunctionValue<'ctx>,
+  postgres_column_is_null: FunctionValue<'ctx>,
   /// Plan 97 (DNS Resolution) — `Dns.resolve`/`.resolve_all`/
   /// `.resolve_count`/`.configure`, wrapping `hickory-resolver`.
   dns_resolve: FunctionValue<'ctx>,
@@ -12839,6 +12871,91 @@ fn build_method_call<'ctx>(
     return Ok((result, ret_kind));
   }
 
+  // Plan 138's Decision log: `Postgres.connect`/`.close`/
+  // `.execute_direct`/`.prepare`/`.bind_string`/`.bind_int64`/
+  // `.bind_float64`/`.bind_boolean`/`.bind_null`/`.execute`/`.query`/
+  // `.step`/`.column_string`/`.column_int64`/`.column_float64`/
+  // `.column_boolean`/`.column_is_null` — the identical bare-`i64`-
+  // handle, reserved-namespace static-call shape `Sqlite` immediately
+  // above uses. `.bind_boolean`'s own `value` argument is a real `i1`
+  // once `build_expr` evaluates it (`ValKind::Bool` is `context.
+  // bool_type()`) and must be widened to the `i64` its own `emerald_rt_
+  // postgres_bind_boolean` declaration expects — the mirror image of
+  // `.step`/`.column_boolean`/`.column_is_null`'s own "narrow the
+  // other direction" return convention just below.
+  if recv_name == "Postgres" {
+    let mut call_args: Vec<inkwell::values::BasicMetadataValueEnum> = Vec::new();
+    for a in args {
+      let (v, _) = build_expr(
+        context,
+        builder,
+        a,
+        vars,
+        local_classes,
+        local_array_elem_types,
+        ctx,
+      )?;
+      call_args.push(v.into());
+    }
+    if method == "bind_boolean" {
+      if let Some(last) = call_args.pop() {
+        let widened = builder
+          .build_int_z_extend(last.into_int_value(), context.i64_type(), "pgbindboolwide")
+          .map_err(|e| e.to_string())?;
+        call_args.push(widened.into());
+      }
+    }
+    let void_fv = match method {
+      "close" => Some(ctx.postgres_close),
+      "execute_direct" => Some(ctx.postgres_execute_direct),
+      "bind_string" => Some(ctx.postgres_bind_string),
+      "bind_int64" => Some(ctx.postgres_bind_int64),
+      "bind_float64" => Some(ctx.postgres_bind_float64),
+      "bind_boolean" => Some(ctx.postgres_bind_boolean),
+      "bind_null" => Some(ctx.postgres_bind_null),
+      _ => None,
+    };
+    if let Some(fv) = void_fv {
+      builder
+        .build_call(fv, &call_args, "postgresstatictmp")
+        .map_err(|e| e.to_string())?;
+      return Ok((context.i64_type().const_int(0, false).into(), ValKind::Void));
+    }
+    let (fv, ret_kind) = match method {
+      "connect" => (ctx.postgres_connect, ValKind::Int64),
+      "prepare" => (ctx.postgres_prepare, ValKind::Int64),
+      "execute" => (ctx.postgres_execute, ValKind::Int64),
+      "query" => (ctx.postgres_query, ValKind::Int64),
+      "step" => (ctx.postgres_step, ValKind::Int64),
+      "column_string" => (ctx.postgres_column_string, ValKind::Str),
+      "column_int64" => (ctx.postgres_column_int64, ValKind::Int64),
+      "column_float64" => (ctx.postgres_column_float64, ValKind::Float64),
+      "column_boolean" => (ctx.postgres_column_boolean, ValKind::Int64),
+      "column_is_null" => (ctx.postgres_column_is_null, ValKind::Int64),
+      other => {
+        return Err(format!(
+          "codegen: unsupported Postgres static method `{other}`"
+        ))
+      }
+    };
+    let call = builder
+      .build_call(fv, &call_args, "postgresstatictmp")
+      .map_err(|e| e.to_string())?;
+    let result = call_result(call)?;
+    if matches!(method, "step" | "column_boolean" | "column_is_null") {
+      let is_true = builder
+        .build_int_compare(
+          IntPredicate::NE,
+          result.into_int_value(),
+          context.i64_type().const_int(0, false),
+          "postgresboolnarrow",
+        )
+        .map_err(|e| e.to_string())?;
+      return Ok((is_true.into(), ValKind::Bool));
+    }
+    return Ok((result, ret_kind));
+  }
+
   // Plan 146's Decision log: `Env.get`/`.set`/`.remove`/`.keys`/
   // `.keys_count` — the same reserved-namespace static-call shape
   // `Json`/`Base64`/`Hex`/`Regex` use. `.get` returns a bare nullable
@@ -13707,6 +13824,10 @@ fn build_method_call<'ctx>(
       "sentence_split_count" => (ctx.rt_string_sentence_split_count, ValKind::Int64),
       // Plan 157 (Slugify & Text Sanitization).
       "slugify" => (ctx.rt_string_slugify, ValKind::Str),
+      // Plan 156 (Text Diffing).
+      "diff_lines" => (ctx.rt_string_diff_lines, ValKind::Str),
+      "diff_words" => (ctx.rt_string_diff_words, ValKind::Str),
+      "diff_ratio" => (ctx.rt_string_diff_ratio, ValKind::Float64),
       other => return Err(format!("codegen: unsupported String method `{other}`")),
     };
     let call = builder
@@ -23954,6 +24075,22 @@ fn compile_to_object_impl(
     ptr_ty.fn_type(&[ptr_ty.into()], false),
     Some(Linkage::External),
   );
+  // Plan 156 (Text Diffing).
+  let rt_string_diff_lines = module.add_function(
+    "emerald_rt_string_diff_lines",
+    ptr_ty.fn_type(&[ptr_ty.into(), ptr_ty.into()], false),
+    Some(Linkage::External),
+  );
+  let rt_string_diff_words = module.add_function(
+    "emerald_rt_string_diff_words",
+    ptr_ty.fn_type(&[ptr_ty.into(), ptr_ty.into()], false),
+    Some(Linkage::External),
+  );
+  let rt_string_diff_ratio = module.add_function(
+    "emerald_rt_string_diff_ratio",
+    f64_ty.fn_type(&[ptr_ty.into(), ptr_ty.into()], false),
+    Some(Linkage::External),
+  );
   let file_read = module.add_function(
     "emerald_file_read",
     ptr_ty.fn_type(&[ptr_ty.into()], false),
@@ -26404,6 +26541,101 @@ fn compile_to_object_impl(
     void_ty.fn_type(&[i64_ty.into()], false),
     Some(Linkage::External),
   );
+  // Plan 138 (PostgreSQL): `Postgres.connect`/`.close`/
+  // `.execute_direct`/`.prepare`/`.bind_string`/`.bind_int64`/
+  // `.bind_float64`/`.bind_boolean`/`.bind_null`/`.execute`/`.query`/
+  // `.step`/`.column_string`/`.column_int64`/`.column_float64`/
+  // `.column_boolean`/`.column_is_null` -- every handle is a bare
+  // `i64`, the identical shape `Sqlite` immediately above uses.
+  // `.bind_boolean`'s own `value` and `.step`/`.column_boolean`/
+  // `.column_is_null`'s own return all cross as a plain `i64_ty` (0/1),
+  // widened/narrowed to a real `i1` at their own call sites, the same
+  // `Regex#is_match`/`Sqlite.step` convention.
+  let postgres_connect = module.add_function(
+    "emerald_rt_postgres_connect",
+    i64_ty.fn_type(&[ptr_ty.into()], false),
+    Some(Linkage::External),
+  );
+  let postgres_close = module.add_function(
+    "emerald_rt_postgres_close",
+    void_ty.fn_type(&[i64_ty.into()], false),
+    Some(Linkage::External),
+  );
+  let postgres_execute_direct = module.add_function(
+    "emerald_rt_postgres_execute_direct",
+    void_ty.fn_type(&[i64_ty.into(), ptr_ty.into()], false),
+    Some(Linkage::External),
+  );
+  let postgres_prepare = module.add_function(
+    "emerald_rt_postgres_prepare",
+    i64_ty.fn_type(&[i64_ty.into(), ptr_ty.into()], false),
+    Some(Linkage::External),
+  );
+  let postgres_bind_string = module.add_function(
+    "emerald_rt_postgres_bind_string",
+    void_ty.fn_type(&[i64_ty.into(), i64_ty.into(), ptr_ty.into()], false),
+    Some(Linkage::External),
+  );
+  let postgres_bind_int64 = module.add_function(
+    "emerald_rt_postgres_bind_int64",
+    void_ty.fn_type(&[i64_ty.into(), i64_ty.into(), i64_ty.into()], false),
+    Some(Linkage::External),
+  );
+  let postgres_bind_float64 = module.add_function(
+    "emerald_rt_postgres_bind_float64",
+    void_ty.fn_type(&[i64_ty.into(), i64_ty.into(), f64_ty.into()], false),
+    Some(Linkage::External),
+  );
+  let postgres_bind_boolean = module.add_function(
+    "emerald_rt_postgres_bind_boolean",
+    void_ty.fn_type(&[i64_ty.into(), i64_ty.into(), i64_ty.into()], false),
+    Some(Linkage::External),
+  );
+  let postgres_bind_null = module.add_function(
+    "emerald_rt_postgres_bind_null",
+    void_ty.fn_type(&[i64_ty.into(), i64_ty.into()], false),
+    Some(Linkage::External),
+  );
+  let postgres_execute = module.add_function(
+    "emerald_rt_postgres_execute",
+    i64_ty.fn_type(&[i64_ty.into()], false),
+    Some(Linkage::External),
+  );
+  let postgres_query = module.add_function(
+    "emerald_rt_postgres_query",
+    i64_ty.fn_type(&[i64_ty.into()], false),
+    Some(Linkage::External),
+  );
+  let postgres_step = module.add_function(
+    "emerald_rt_postgres_step",
+    i64_ty.fn_type(&[i64_ty.into()], false),
+    Some(Linkage::External),
+  );
+  let postgres_column_string = module.add_function(
+    "emerald_rt_postgres_column_string",
+    ptr_ty.fn_type(&[i64_ty.into(), i64_ty.into()], false),
+    Some(Linkage::External),
+  );
+  let postgres_column_int64 = module.add_function(
+    "emerald_rt_postgres_column_int64",
+    i64_ty.fn_type(&[i64_ty.into(), i64_ty.into()], false),
+    Some(Linkage::External),
+  );
+  let postgres_column_float64 = module.add_function(
+    "emerald_rt_postgres_column_float64",
+    f64_ty.fn_type(&[i64_ty.into(), i64_ty.into()], false),
+    Some(Linkage::External),
+  );
+  let postgres_column_boolean = module.add_function(
+    "emerald_rt_postgres_column_boolean",
+    i64_ty.fn_type(&[i64_ty.into(), i64_ty.into()], false),
+    Some(Linkage::External),
+  );
+  let postgres_column_is_null = module.add_function(
+    "emerald_rt_postgres_column_is_null",
+    i64_ty.fn_type(&[i64_ty.into(), i64_ty.into()], false),
+    Some(Linkage::External),
+  );
   // Plan 97 (DNS Resolution).
   let dns_resolve = module.add_function(
     "emerald_rt_dns_resolve",
@@ -28128,6 +28360,9 @@ fn compile_to_object_impl(
     rt_string_word_split_count,
     rt_string_sentence_split_count,
     rt_string_slugify,
+    rt_string_diff_lines,
+    rt_string_diff_words,
+    rt_string_diff_ratio,
     file_read,
     file_write,
     gets,
@@ -28527,6 +28762,23 @@ fn compile_to_object_impl(
     sqlite_begin,
     sqlite_commit,
     sqlite_rollback,
+    postgres_connect,
+    postgres_close,
+    postgres_execute_direct,
+    postgres_prepare,
+    postgres_bind_string,
+    postgres_bind_int64,
+    postgres_bind_float64,
+    postgres_bind_boolean,
+    postgres_bind_null,
+    postgres_execute,
+    postgres_query,
+    postgres_step,
+    postgres_column_string,
+    postgres_column_int64,
+    postgres_column_float64,
+    postgres_column_boolean,
+    postgres_column_is_null,
     dns_resolve,
     dns_resolve_all,
     dns_resolve_count,

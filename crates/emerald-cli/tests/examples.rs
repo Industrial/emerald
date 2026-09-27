@@ -866,6 +866,19 @@ fn slugify_proof_em_prints_expected_sequence() {
   );
 }
 
+// Plan 156 (Text Diffing): `String.diff_lines`/`.diff_words`, wrapping
+// `similar`'s `TextDiff` -- see `text_diffing_proof.em`'s own header
+// comment. `.diff_ratio` also ships but has no asserted value here --
+// pinned down instead by this plan's own emerald-rt Rust-side tests
+// against `similar`'s freshly computed value directly.
+#[test]
+fn text_diffing_proof_em_prints_expected_sequence() {
+  assert_eq!(
+    compile_and_run("text_diffing_proof.em"),
+    " line one\n-line two\n+line TWO\n line three\n\n-hello\n+world\n\n"
+  );
+}
+
 // Plan 163 (Arbitrary-Precision Integers & Decimals): `BigInt`
 // (`num-bigint`, a `crate::handle`-registry opaque `Int64` handle) and
 // `Decimal` (`rust_decimal`, a packed two-`Int64`-field class) — the
@@ -1100,6 +1113,45 @@ fn temp_files_proof_em_prints_expected_sequence() {
 #[test]
 fn sqlite_todo_em_prints_expected_sequence() {
   assert_eq!(compile_and_run("sqlite_todo.em"), "1\nwrite plan 137\n");
+}
+
+// Plan 138 (PostgreSQL): unlike every other example in this table,
+// `postgres_users.em` needs a real, reachable Postgres server — its
+// own `Postgres.connect` conninfo (`host=localhost user=postgres
+// dbname=emerald_demo`) is a literal, hardcoded string matching this
+// plan's own Concrete Proof verbatim, so this test starts a real,
+// disposable Postgres via Docker (`testcontainers`/`testcontainers-
+// modules`), mapped to the fixed host port (5432) that literal
+// conninfo implicitly assumes (no explicit port -> Postgres's own
+// default) — the same "match the file's own hardcoded literal" shape
+// `oauth2_client_flow_em_exchanges_a_real_authorization_code_for_a_
+// token`'s own fixed port 9931 already establishes. `with_host_auth()`
+// accepts unauthenticated local connections (the conninfo carries no
+// password), and `with_db_name("emerald_demo")` creates the exact
+// database name the conninfo names at container startup, so no schema/
+// role setup is needed beyond what the example itself issues via
+// `CREATE TABLE IF NOT EXISTS`.
+#[test]
+fn postgres_users_em_prints_expected_sequence() {
+  // Reached through `testcontainers_modules::testcontainers::*`, not a
+  // separate direct `testcontainers` dependency — see this crate's own
+  // `Cargo.toml` `testcontainers-modules` row for why.
+  use testcontainers_modules::postgres::Postgres as PostgresImage;
+  use testcontainers_modules::testcontainers::core::IntoContainerPort;
+  use testcontainers_modules::testcontainers::runners::SyncRunner;
+  use testcontainers_modules::testcontainers::ImageExt;
+
+  let _container = PostgresImage::default()
+    .with_db_name("emerald_demo")
+    .with_host_auth()
+    .with_mapped_port(5432, 5432.tcp())
+    .start()
+    .expect(
+      "failed to start the Postgres testcontainer on fixed host port 5432 -- is Docker \
+       running, and is port 5432 already in use locally?",
+    );
+
+  assert_eq!(compile_and_run("postgres_users.em"), "Ada\n30\n");
 }
 
 // Plan 182 (Structured CLI Flag Parsing): `CliParser.new`/`.flag`/

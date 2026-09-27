@@ -254,6 +254,18 @@ mod password;
 // Plan 144 (Extended Filesystem Operations), `Path`/`FileMetadata`
 // half — see `path.rs`'s own module doc.
 mod path;
+// Plan 138 (PostgreSQL) — `Postgres.connect`/`.close`/`.execute_direct`/
+// `.prepare`/`.bind_string`/`.bind_int64`/`.bind_float64`/
+// `.bind_boolean`/`.bind_null`/`.execute`/`.query`/`.step`/
+// `.column_string`/`.column_int64`/`.column_float64`/`.column_boolean`/
+// `.column_is_null`, wrapping the synchronous `postgres` crate — see
+// `postgres.rs`'s own module doc. Named `postgres_db`, not `postgres`
+// — this crate's own `mod postgres` would shadow the external
+// `postgres` crate this module itself depends on, the identical
+// shadowing dodge this file's own `brotlis`/`csvs`/`tomls`/`urls`/
+// `zstds` rows already use for the same reason.
+#[path = "postgres.rs"]
+mod postgres_db;
 // Plan 145 (Process Spawning & Control) — `Process.run`/
 // `ProcessResult`, wrapping plain `std::process::Command` — see
 // `process.rs`'s own module doc.
@@ -365,6 +377,10 @@ mod oauth2s;
 // `slugify`, not `slug`, to dodge the same external-crate-name
 // collision `csvs`/`tomls`/`urls`/`charset` already disclose.
 mod slugify;
+// Plan 156 (Text Diffing) — `String.diff_lines`/`.diff_words`/
+// `.diff_ratio`, wrapping `similar` — see `diffing.rs`'s own module
+// doc.
+mod diffing;
 // Plan 131 (Zstandard Compression) -- `Zstd.compress`/`.decompress`,
 // `ZstdWriter.open`/`#write_chunk`/`#close`, `ZstdReader.open`/
 // `#read_chunk`/`#close`, wrapping `zstd` -- see `zstd.rs`'s own
@@ -4521,6 +4537,184 @@ pub unsafe extern "C" fn emerald_rt_sqlite_rollback(conn: i64) {
   catch_and_raise(move || sqlite::sqlite_rollback(conn))
 }
 
+// Plan 138 (PostgreSQL): `Postgres.connect`/`.close`/`.execute_direct`/
+// `.prepare`/`.bind_string`/`.bind_int64`/`.bind_float64`/
+// `.bind_boolean`/`.bind_null`/`.execute`/`.query`/`.step`/
+// `.column_string`/`.column_int64`/`.column_float64`/`.column_boolean`/
+// `.column_is_null` -- see `postgres.rs`'s own module doc.
+
+/// `Postgres.connect(conninfo: String): Int64`.
+///
+/// # Safety
+/// `conninfo`, if non-null, must point to a valid, NUL-terminated C
+/// string.
+#[no_mangle]
+pub unsafe extern "C" fn emerald_rt_postgres_connect(conninfo: *const c_char) -> i64 {
+  catch_and_raise(move || postgres_db::postgres_connect(conninfo))
+}
+
+/// `Postgres.close(conn: Int64): Void`.
+///
+/// # Safety
+/// Always safe to call.
+#[no_mangle]
+pub unsafe extern "C" fn emerald_rt_postgres_close(conn: i64) {
+  catch_and_raise(move || postgres_db::postgres_close(conn))
+}
+
+/// `Postgres.execute_direct(conn: Int64, sql: String): Void`.
+///
+/// # Safety
+/// `conn` must be a live `Postgres` connection handle; `sql`, if
+/// non-null, must point to a valid, NUL-terminated C string.
+#[no_mangle]
+pub unsafe extern "C" fn emerald_rt_postgres_execute_direct(conn: i64, sql: *const c_char) {
+  catch_and_raise(move || postgres_db::postgres_execute_direct(conn, sql))
+}
+
+/// `Postgres.prepare(conn: Int64, sql: String): Int64`.
+///
+/// # Safety
+/// `conn` must be a live `Postgres` connection handle; `sql`, if
+/// non-null, must point to a valid, NUL-terminated C string.
+#[no_mangle]
+pub unsafe extern "C" fn emerald_rt_postgres_prepare(conn: i64, sql: *const c_char) -> i64 {
+  catch_and_raise(move || postgres_db::postgres_prepare(conn, sql))
+}
+
+/// `Postgres.bind_string(stmt: Int64, index: Int64, value: String): Void`.
+///
+/// # Safety
+/// `stmt` must be a live `Postgres` statement handle; `value`, if
+/// non-null, must point to a valid, NUL-terminated C string.
+#[no_mangle]
+pub unsafe extern "C" fn emerald_rt_postgres_bind_string(
+  stmt: i64,
+  index: i64,
+  value: *const c_char,
+) {
+  catch_and_raise(move || postgres_db::postgres_bind_string(stmt, index, value))
+}
+
+/// `Postgres.bind_int64(stmt: Int64, index: Int64, value: Int64): Void`.
+///
+/// # Safety
+/// `stmt` must be a live `Postgres` statement handle.
+#[no_mangle]
+pub unsafe extern "C" fn emerald_rt_postgres_bind_int64(stmt: i64, index: i64, value: i64) {
+  catch_and_raise(move || postgres_db::postgres_bind_int64(stmt, index, value))
+}
+
+/// `Postgres.bind_float64(stmt: Int64, index: Int64, value: Float64): Void`.
+///
+/// # Safety
+/// `stmt` must be a live `Postgres` statement handle.
+#[no_mangle]
+pub unsafe extern "C" fn emerald_rt_postgres_bind_float64(stmt: i64, index: i64, value: f64) {
+  catch_and_raise(move || postgres_db::postgres_bind_float64(stmt, index, value))
+}
+
+/// `Postgres.bind_boolean(stmt: Int64, index: Int64, value: Boolean): Void`
+/// — `value` crosses the FFI boundary as a plain `i64` (0/1); see
+/// `postgres.rs`'s own `postgres_bind_boolean` doc comment.
+///
+/// # Safety
+/// `stmt` must be a live `Postgres` statement handle.
+#[no_mangle]
+pub unsafe extern "C" fn emerald_rt_postgres_bind_boolean(stmt: i64, index: i64, value: i64) {
+  catch_and_raise(move || postgres_db::postgres_bind_boolean(stmt, index, value))
+}
+
+/// `Postgres.bind_null(stmt: Int64, index: Int64): Void`.
+///
+/// # Safety
+/// `stmt` must be a live `Postgres` statement handle.
+#[no_mangle]
+pub unsafe extern "C" fn emerald_rt_postgres_bind_null(stmt: i64, index: i64) {
+  catch_and_raise(move || postgres_db::postgres_bind_null(stmt, index))
+}
+
+/// `Postgres.execute(stmt: Int64): Int64`.
+///
+/// # Safety
+/// `stmt` must be a live `Postgres` statement handle.
+#[no_mangle]
+pub unsafe extern "C" fn emerald_rt_postgres_execute(stmt: i64) -> i64 {
+  catch_and_raise(move || postgres_db::postgres_execute(stmt))
+}
+
+/// `Postgres.query(stmt: Int64): Int64`.
+///
+/// # Safety
+/// `stmt` must be a live `Postgres` statement handle.
+#[no_mangle]
+pub unsafe extern "C" fn emerald_rt_postgres_query(stmt: i64) -> i64 {
+  catch_and_raise(move || postgres_db::postgres_query(stmt))
+}
+
+/// `Postgres.step(cursor: Int64): Boolean`.
+///
+/// # Safety
+/// `cursor` must be a live `Postgres` cursor handle.
+#[no_mangle]
+pub unsafe extern "C" fn emerald_rt_postgres_step(cursor: i64) -> i64 {
+  catch_and_raise(move || postgres_db::postgres_step(cursor))
+}
+
+/// `Postgres.column_string(cursor: Int64, col: Int64): String`.
+///
+/// # Safety
+/// `cursor` must be a live `Postgres` cursor handle, currently
+/// positioned on a real row (a prior `.step` returned `true`).
+#[no_mangle]
+pub unsafe extern "C" fn emerald_rt_postgres_column_string(cursor: i64, col: i64) -> *const c_char {
+  catch_and_raise(move || postgres_db::postgres_column_string(cursor, col))
+}
+
+/// `Postgres.column_int64(cursor: Int64, col: Int64): Int64`.
+///
+/// # Safety
+/// `cursor` must be a live `Postgres` cursor handle, currently
+/// positioned on a real row.
+#[no_mangle]
+pub unsafe extern "C" fn emerald_rt_postgres_column_int64(cursor: i64, col: i64) -> i64 {
+  catch_and_raise(move || postgres_db::postgres_column_int64(cursor, col))
+}
+
+/// `Postgres.column_float64(cursor: Int64, col: Int64): Float64`.
+///
+/// # Safety
+/// `cursor` must be a live `Postgres` cursor handle, currently
+/// positioned on a real row.
+#[no_mangle]
+pub unsafe extern "C" fn emerald_rt_postgres_column_float64(cursor: i64, col: i64) -> f64 {
+  catch_and_raise(move || postgres_db::postgres_column_float64(cursor, col))
+}
+
+/// `Postgres.column_boolean(cursor: Int64, col: Int64): Boolean` —
+/// crosses the FFI boundary as a plain `i64` (0/1); see `postgres.rs`'s
+/// own `postgres_column_boolean` doc comment.
+///
+/// # Safety
+/// `cursor` must be a live `Postgres` cursor handle, currently
+/// positioned on a real row.
+#[no_mangle]
+pub unsafe extern "C" fn emerald_rt_postgres_column_boolean(cursor: i64, col: i64) -> i64 {
+  catch_and_raise(move || postgres_db::postgres_column_boolean(cursor, col))
+}
+
+/// `Postgres.column_is_null(cursor: Int64, col: Int64): Boolean` —
+/// crosses the FFI boundary as a plain `i64` (0/1); see `postgres.rs`'s
+/// own `postgres_column_is_null` doc comment.
+///
+/// # Safety
+/// `cursor` must be a live `Postgres` cursor handle, currently
+/// positioned on a real row.
+#[no_mangle]
+pub unsafe extern "C" fn emerald_rt_postgres_column_is_null(cursor: i64, col: i64) -> i64 {
+  catch_and_raise(move || postgres_db::postgres_column_is_null(cursor, col))
+}
+
 // Plan 125 (Binary Serialization: bincode/msgpack): `Bincode.encode`/
 // `.decode`, `MessagePack.encode`/`.decode`, dispatched by exact
 // free-function/receiver-gated name in `emerald-codegen`'s own
@@ -4916,6 +5110,36 @@ pub unsafe extern "C" fn emerald_rt_oauth2_token_expires_in_seconds(id: i64) -> 
 #[no_mangle]
 pub unsafe extern "C" fn emerald_rt_string_slugify(s: *const c_char) -> *const c_char {
   catch_and_raise(move || slugify::string_slugify(s))
+}
+
+// Plan 156 (Text Diffing): `String.diff_lines`/`.diff_words`/
+// `.diff_ratio` -- see `diffing.rs`'s own module doc.
+
+/// # Safety
+/// `a`/`b`, if non-null, must point to a valid, NUL-terminated C string.
+#[no_mangle]
+pub unsafe extern "C" fn emerald_rt_string_diff_lines(
+  a: *const c_char,
+  b: *const c_char,
+) -> *const c_char {
+  catch_and_raise(move || diffing::string_diff_lines(a, b))
+}
+
+/// # Safety
+/// `a`/`b`, if non-null, must point to a valid, NUL-terminated C string.
+#[no_mangle]
+pub unsafe extern "C" fn emerald_rt_string_diff_words(
+  a: *const c_char,
+  b: *const c_char,
+) -> *const c_char {
+  catch_and_raise(move || diffing::string_diff_words(a, b))
+}
+
+/// # Safety
+/// `a`/`b`, if non-null, must point to a valid, NUL-terminated C string.
+#[no_mangle]
+pub unsafe extern "C" fn emerald_rt_string_diff_ratio(a: *const c_char, b: *const c_char) -> f64 {
+  catch_and_raise(move || diffing::string_diff_ratio(a, b))
 }
 
 // Plan 127 (INI Configuration Files): `Ini.parse`/`.load`,

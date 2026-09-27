@@ -2707,6 +2707,11 @@ fn string_intrinsic_signature(method: &str) -> Option<(Vec<Type>, Type)> {
     // one function — no configuration to type-check, since it takes
     // no arguments (see this plan's own Decision log).
     "slugify" => Some((vec![], Type::String)),
+    // Plan 156 (Text Diffing): wraps `similar`'s `TextDiff` — both
+    // methods take the other operand as a `String`, mirroring `.split`
+    // just above.
+    "diff_lines" | "diff_words" => Some((vec![Type::String], Type::String)),
+    "diff_ratio" => Some((vec![Type::String], Type::Float64)),
     _ => None,
   }
 }
@@ -5048,6 +5053,69 @@ fn infer_expr_type(
         other => {
           return Err(Diagnostic::new(
             format!("Sqlite has no static method `{other}`"),
+            expr.span,
+          ));
+        }
+      };
+      check_args(
+        method,
+        args,
+        &expected_params,
+        env,
+        sigs,
+        classes,
+        self_fields,
+        gctx,
+      )?;
+      Ok(ret)
+    }
+    // Plan 138's Decision log: `Postgres.connect`/`.close`/
+    // `.execute_direct`/`.prepare`/`.bind_string`/`.bind_int64`/
+    // `.bind_float64`/`.bind_boolean`/`.bind_null`/`.execute`/`.query`/
+    // `.step`/`.column_string`/`.column_int64`/`.column_float64`/
+    // `.column_boolean`/`.column_is_null` — the identical single-arm,
+    // bare-`Int64`-handle shape plan 137's `Sqlite` block immediately
+    // above uses, deliberately, for calling-convention uniformity
+    // across this batch's SQL drivers (see this plan's own Decision
+    // log) — not a `Type::Newtype` receiver, so no separate instance-
+    // method arm is needed here either. No function in this surface is
+    // `Result`-wrapped — a real `postgres::Error` (constraint
+    // violation, malformed SQL, a closed/unknown handle) raises a
+    // plain, catchable `NativeError` instead, matching `Sqlite`'s own
+    // posture exactly.
+    Expr::MethodCall(recv, method, args)
+      if matches!(&recv.node, Expr::Ident(n) if n == "Postgres") =>
+    {
+      let (expected_params, ret) = match method.as_str() {
+        "connect" => (vec![Type::String], Type::Int64),
+        "close" => (vec![Type::Int64], Type::Void),
+        "execute_direct" => (vec![Type::Int64, Type::String], Type::Void),
+        "prepare" => (vec![Type::Int64, Type::String], Type::Int64),
+        "bind_string" => (
+          vec![Type::Int64, Type::Int64, Type::String],
+          Type::Void,
+        ),
+        "bind_int64" => (vec![Type::Int64, Type::Int64, Type::Int64], Type::Void),
+        "bind_float64" => (
+          vec![Type::Int64, Type::Int64, Type::Float64],
+          Type::Void,
+        ),
+        "bind_boolean" => (
+          vec![Type::Int64, Type::Int64, Type::Boolean],
+          Type::Void,
+        ),
+        "bind_null" => (vec![Type::Int64, Type::Int64], Type::Void),
+        "execute" => (vec![Type::Int64], Type::Int64),
+        "query" => (vec![Type::Int64], Type::Int64),
+        "step" => (vec![Type::Int64], Type::Boolean),
+        "column_string" => (vec![Type::Int64, Type::Int64], Type::String),
+        "column_int64" => (vec![Type::Int64, Type::Int64], Type::Int64),
+        "column_float64" => (vec![Type::Int64, Type::Int64], Type::Float64),
+        "column_boolean" => (vec![Type::Int64, Type::Int64], Type::Boolean),
+        "column_is_null" => (vec![Type::Int64, Type::Int64], Type::Boolean),
+        other => {
+          return Err(Diagnostic::new(
+            format!("Postgres has no static method `{other}`"),
             expr.span,
           ));
         }
