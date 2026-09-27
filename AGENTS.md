@@ -11,7 +11,7 @@ feature boundaries.
 # test:    cargo nextest run --workspace   (falls back to `cargo test --workspace`)
 # lint:    cargo clippy --workspace --all-targets
 # format:  treefmt
-# audit:   cargo audit --ignore RUSTSEC-2023-0071
+# audit:   cargo audit --ignore RUSTSEC-2023-0071 --ignore RUSTSEC-2025-0111
 ```
 
 `--ignore RUSTSEC-2023-0071` is a deliberate, scoped exception, not a
@@ -27,6 +27,28 @@ no `-c`/`--config` flag), so `--ignore` on the command line is the only
 working mechanism — a future advisory being added to this line must
 carry the same kind of documented justification, not be added
 silently.
+
+`--ignore RUSTSEC-2025-0111` is the second such exception, added by
+plan 138 (`history/2026-09-21T204700Z-plan-138-postgresql.md`): the
+plan's own testing leaf requires `testcontainers`/`testcontainers-
+modules` (a real Docker-backed Postgres for round-trip tests, since
+Postgres has no embedded/in-memory mode to fall back to, unlike plan
+137's SQLite). `testcontainers` 0.23/0.24 — both real, current releases,
+verified directly against each crate's own `Cargo.toml` — pin
+`tokio-tar = "0.3.1"` unconditionally, which carries RUSTSEC-2025-0111
+(malformed-PAX-header tar file smuggling), and the advisory's own
+"Solution" field reads "No fixed upgrade is available!" — the identical
+`patched = []` situation the `rsa` exception above already established
+a precedent for, not something a version bump could resolve. Real,
+disclosed scoping: this dependency is dev-only (`crates/emerald-rt/
+Cargo.toml`'s/`crates/emerald-cli/Cargo.toml`'s own `[dev-dependencies]`
+— never a production dependency of the compiler or any compiled Emerald
+binary), and the vulnerable code path (parsing a maliciously crafted,
+attacker-controlled tar stream) is never reached by this repo's own
+usage — `testcontainers` only ever uses `tokio-tar` to WRITE a small,
+self-authored tar stream (copying local fixture bytes into a container
+it just started against a locally-controlled Docker daemon pulling a
+known official `postgres` image), never to parse an untrusted one.
 
 ## Layout
 

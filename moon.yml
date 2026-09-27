@@ -50,7 +50,14 @@ tasks:
     # verify" section for the full justification (plan 111's rsa
     # dependency, no patched version exists). A future advisory added
     # here must carry the same kind of documented justification.
-    args: ['audit', '--ignore', 'RUSTSEC-2023-0071']
+    # --ignore RUSTSEC-2025-0111: plan 138's `testcontainers`/
+    # `testcontainers-modules` dev-dependency pins `tokio-tar = "0.3.1"`
+    # unconditionally (no fixed version exists) — see AGENTS.md's own
+    # "Build / test / verify" section for the full account, including
+    # why this dependency's dev-only scope and self-authored (never
+    # untrusted-parsed) tar usage make the advisory's actual attack
+    # surface unreachable here.
+    args: ['audit', '--ignore', 'RUSTSEC-2023-0071', '--ignore', 'RUSTSEC-2025-0111']
     inputs:
       - 'Cargo.toml'
       - 'Cargo.lock'

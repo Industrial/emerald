@@ -58,3 +58,27 @@ tiny_http = "0.12"
 # describes, rather than skipping it.
 sha2 = "0.11"
 base64 = "0.23"
+# Plan 138 (PostgreSQL): `examples.rs`'s own
+# `postgres_users_em_prints_expected_sequence` test needs a real,
+# reachable Postgres server — unlike every other row in this file's
+# table, there is no in-process mock to stand up (Postgres has no
+# embedded/in-memory mode at all, `postgres.rs`'s own module doc), so
+# this test spins up a real, disposable Postgres via Docker
+# (`testcontainers-modules`, `blocking`/`postgres` features), mapped to
+# the fixed host port (5432) this plan's own Concrete Proof's literal
+# `conninfo` text hardcodes (`host=localhost`, no explicit port) — the
+# identical "match the file's own hardcoded literal" shape
+# `oauth2_client_flow.em`'s own fixed port 9931 already establishes.
+# No separate direct `testcontainers` entry: `testcontainers-modules`
+# 0.11 resolves and publicly re-exports its own `testcontainers = "
+# 0.23"` (`testcontainers_modules::testcontainers::*`) — a real,
+# disclosed correction (see `crates/emerald-rt/Cargo.toml`'s own row
+# for the full "two different crate versions" account found by
+# attempting a separate 0.24 entry first). Reused as a test-only
+# dependency rather than re-vetting from scratch, the identical
+# `testcontainers-modules` `emerald-rt` already depends on and vets for
+# its own round-trip `#[cfg(test)]`s.
+testcontainers-modules = { version = "0.11", features = [
+  "postgres",
+  "blocking",
+] }
