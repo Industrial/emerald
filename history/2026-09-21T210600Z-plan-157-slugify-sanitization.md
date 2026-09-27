@@ -85,3 +85,43 @@ by both `slug`'s and `deunicode`'s own documentation.
   adding them here would mean forking or reimplementing the crate rather
   than wrapping it, a materially different and larger undertaking than
   this plan's scope.
+
+## Update (2026-09-27, EXECUTE): implemented, both leaves done
+
+`String.slugify(self): String` landed exactly per this plan's own
+design — `slug = "0.1.6"` added to `crates/emerald-rt/Cargo.toml`,
+`crates/emerald-rt/src/slugify.rs` (new file, mirrors `unicode.rs`'s
+own `decode`-then-wrap shape) exporting `emerald_rt_string_slugify`,
+wired through `emerald-sema`'s `String` method-signature match arm and
+`emerald-codegen`'s four standard touch points (struct field, dispatch
+arm, `module.add_function` declaration, struct-literal field) the same
+way `.nfc` (plan 154) already does.
+
+One real, disclosed grammar finding from this plan's own execution,
+not assumed from its own prose: `puts <expr>.method` does not parse
+when `<expr>` is a bare string literal directly — a parenless `puts`
+command-call argument doesn't admit postfix method-chaining onto a
+literal (confirmed by an actual parse failure at every line of the
+first attempt). Every other example in this codebase already avoids
+this by naming the receiver first (`examples/unicode_normalization_
+segmentation_proof.em`'s own `decomposed.nfc`, never a literal chain)
+— `examples/slugify_proof.em` now does the same; the plan's own
+Concrete Proof output is unchanged (`hello-world`/`rust-emerald`/
+`cafe-munchen`).
+
+Verified end to end: `cargo build --workspace` succeeds; the real
+compiled binary, run directly (`./target/debug/emerald examples/
+slugify_proof.em -o <bin> && <bin>`), prints exactly the three
+predicted lines — not assumed from the codegen reasoning alone.
+
+Disclosed, real gap in this plan's own verification, not hidden: the
+full quality gate (`cargo nextest run --workspace` / `cargo clippy
+--workspace --all-targets`) could not be run to completion this
+session — a concurrent, unrelated in-progress plan (138, PostgreSQL)
+left `crates/emerald-rt/src/postgres.rs`'s own `#[cfg(test)]` code in a
+non-compiling state (`testcontainers`/`testcontainers-modules` version
+mismatch, not this plan's code), which blocks any whole-crate or
+whole-workspace test/clippy invocation. This plan's own new code was
+independently confirmed via `cargo build --workspace` (compiles clean)
+and direct binary execution (runs correctly) instead. Re-run the full
+gate once plan 138 lands.

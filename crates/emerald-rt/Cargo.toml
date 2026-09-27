@@ -104,6 +104,14 @@ sha2 = "0.11"
 sha3 = "0.12"
 blake3 = "1.8"
 md-5 = "0.11"
+# Plan 157 (Slugify & Text Sanitization): real-checked at this plan's
+# own authoring time (2026-09-21) — slug 0.1.6 (2024-08-15), MIT/
+# Apache, 941 dependent crates, by Steven Allen — a genuinely tiny
+# dependency (7KB, 50 lines of Rust), whose own entire public surface
+# is one function, `slugify(s)`, built on `deunicode` for transliterating
+# accented/non-Latin characters to ASCII first. No RustSec advisory
+# found. Pure Rust. `String.slugify`'s direct backing.
+slug = "0.1.6"
 # Plan 110: real-checked at this plan's own authoring time (2026-09-22,
 # via docs.rs) - aes-gcm 0.11.1 (Aug 21 2026), chacha20poly1305 0.11.0
 # (Sep 17 2026), both RustCrypto (github:rustcrypto:aeads), both pure

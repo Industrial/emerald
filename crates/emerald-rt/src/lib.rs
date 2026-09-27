@@ -360,6 +360,11 @@ mod totp;
 // collision `csvs`/`tomls`/`urls`/`inis` already hit and disclosed.
 #[path = "oauth2.rs"]
 mod oauth2s;
+// Plan 157 (Slugify & Text Sanitization) — `String.slugify`, wrapping
+// the `slug` crate — see `slugify.rs`'s own module doc. Named
+// `slugify`, not `slug`, to dodge the same external-crate-name
+// collision `csvs`/`tomls`/`urls`/`charset` already disclose.
+mod slugify;
 // Plan 131 (Zstandard Compression) -- `Zstd.compress`/`.decompress`,
 // `ZstdWriter.open`/`#write_chunk`/`#close`, `ZstdReader.open`/
 // `#read_chunk`/`#close`, wrapping `zstd` -- see `zstd.rs`'s own
@@ -4901,6 +4906,16 @@ pub unsafe extern "C" fn emerald_rt_oauth2_token_refresh_token(id: i64) -> *mut 
 #[no_mangle]
 pub unsafe extern "C" fn emerald_rt_oauth2_token_expires_in_seconds(id: i64) -> *mut c_void {
   catch_and_raise(move || oauth2s::oauth2_token_expires_in_seconds(id))
+}
+
+// Plan 157 (Slugify & Text Sanitization): `String.slugify` -- see
+// `slugify.rs`'s own module doc.
+
+/// # Safety
+/// `s`, if non-null, must point to a valid, NUL-terminated C string.
+#[no_mangle]
+pub unsafe extern "C" fn emerald_rt_string_slugify(s: *const c_char) -> *const c_char {
+  catch_and_raise(move || slugify::string_slugify(s))
 }
 
 // Plan 127 (INI Configuration Files): `Ini.parse`/`.load`,

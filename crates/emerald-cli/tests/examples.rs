@@ -855,6 +855,17 @@ fn set_deque_priority_queue_em_prints_expected_sequence() {
   );
 }
 
+// Plan 157 (Slugify & Text Sanitization): `String.slugify`, wrapping
+// the `slug` crate's one function — see `slugify_proof.em`'s own
+// header comment.
+#[test]
+fn slugify_proof_em_prints_expected_sequence() {
+  assert_eq!(
+    compile_and_run("slugify_proof.em"),
+    "hello-world\nrust-emerald\ncafe-munchen\n"
+  );
+}
+
 // Plan 163 (Arbitrary-Precision Integers & Decimals): `BigInt`
 // (`num-bigint`, a `crate::handle`-registry opaque `Int64` handle) and
 // `Decimal` (`rust_decimal`, a packed two-`Int64`-field class) — the

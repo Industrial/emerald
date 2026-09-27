@@ -5126,6 +5126,9 @@ struct Ctx<'a, 'ctx> {
   rt_string_grapheme_split_count: FunctionValue<'ctx>,
   rt_string_word_split_count: FunctionValue<'ctx>,
   rt_string_sentence_split_count: FunctionValue<'ctx>,
+  /// Plan 157 (Slugify & Text Sanitization): `String.slugify` — same
+  /// `emerald_rt_*` single-`ptr_ty`-argument shape as `rt_string_nfc`.
+  rt_string_slugify: FunctionValue<'ctx>,
   /// Plan 45's Decision log: `File` reuses plan 12's `Name.method(args)`
   /// dispatch shape but is a separate, hard-coded arm in `build_method_
   /// call` — `File` is never a `ModuleDef`, so it never populates
@@ -13702,6 +13705,8 @@ fn build_method_call<'ctx>(
       "grapheme_split_count" => (ctx.rt_string_grapheme_split_count, ValKind::Int64),
       "word_split_count" => (ctx.rt_string_word_split_count, ValKind::Int64),
       "sentence_split_count" => (ctx.rt_string_sentence_split_count, ValKind::Int64),
+      // Plan 157 (Slugify & Text Sanitization).
+      "slugify" => (ctx.rt_string_slugify, ValKind::Str),
       other => return Err(format!("codegen: unsupported String method `{other}`")),
     };
     let call = builder
@@ -23943,6 +23948,12 @@ fn compile_to_object_impl(
     i64_ty.fn_type(&[ptr_ty.into()], false),
     Some(Linkage::External),
   );
+  // Plan 157 (Slugify & Text Sanitization).
+  let rt_string_slugify = module.add_function(
+    "emerald_rt_string_slugify",
+    ptr_ty.fn_type(&[ptr_ty.into()], false),
+    Some(Linkage::External),
+  );
   let file_read = module.add_function(
     "emerald_file_read",
     ptr_ty.fn_type(&[ptr_ty.into()], false),
@@ -28116,6 +28127,7 @@ fn compile_to_object_impl(
     rt_string_grapheme_split_count,
     rt_string_word_split_count,
     rt_string_sentence_split_count,
+    rt_string_slugify,
     file_read,
     file_write,
     gets,

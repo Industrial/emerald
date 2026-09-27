@@ -373,6 +373,8 @@ self-flagged as such by their own authors, unchanged here.
 | Email | 176 (SMTP) |
 | Algorithms | 188 (graph algorithms) |
 
+**Status (2026-09-27, direct source audit, not doc claims):** done — 102 (WebSocket), 104 (SSE), 105 (multipart), 106 (advanced HTTP), 111 (asymmetric crypto), 114 (JWT), 116 (X.509), 184 (TOTP/2FA), 185 (OAuth2), 120 (YAML), 127 (INI), 124 (XML), 189 (CBOR) — all 13 verified against real source (modules/examples/sema wiring); 116/124/184/185/189 had stale plan-file bookkeeping, corrected in place. Still open — 138 (PostgreSQL, in progress this session by a concurrent agent), 139 (MySQL), 140 (Redis), 143 (S3), 148 (file locking), 149 (fs watching), 151 (signal handling), 155 (fuzzy matching), 156 (diffing), 158 (markdown), 171 (templating), 169 (metrics), 170 (OpenTelemetry), 176 (SMTP), 188 (graph algorithms) — 15 plans, zero source footprint confirmed for each. **157 (slugify) shipped 2026-09-27** — `crates/emerald-rt/src/slugify.rs`, `String.slugify`, verified via real compiled-binary execution; see that plan's own "Update (EXECUTE)" section.
+
 ### 5.D Specialized / stretch (real, honestly narrow — unchanged from the batch's own self-assessment)
 
 | Domain | Plans |
@@ -386,6 +388,8 @@ self-flagged as such by their own authors, unchanged here.
 | Concurrency internals | 177 (rayon, Emerald-visible surface only), 178 (lock-free, internal-only), 179 (channels, internal-only) |
 | Terminal | 190 (terminal UI/ratatui) |
 | Compiler quality, not stdlib | 161 (cron — scheduling primitive, low-stakes either tier), **181 (fuzzing harness) — flagged here as a real miscategorization**: it fuzzes the compiler's own front end, not a stdlib surface at all, and should be tracked and prioritized against compiler-quality work, not this batch |
+
+**Status (2026-09-27, direct source audit):** all 22 plans in this tier confirmed genuinely open — 103, 107, 108, 126, 128, 129, 136, 186, 165, 166, 167, 172, 173, 174, 175, 187, 177, 178, 179, 190, 161, 181. Every one ends its own file at "Out of scope"/open-questions with no execution write-up, and zero source footprint exists in `crates/emerald-rt/src/` for any of them. No staleness here — this tier's own self-assessment holds.
 
 ---
 

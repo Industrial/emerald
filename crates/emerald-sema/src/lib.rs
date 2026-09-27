@@ -2703,6 +2703,10 @@ fn string_intrinsic_signature(method: &str) -> Option<(Vec<Type>, Type)> {
     "grapheme_split_count" => Some((vec![], Type::Int64)),
     "word_split_count" => Some((vec![], Type::Int64)),
     "sentence_split_count" => Some((vec![], Type::Int64)),
+    // Plan 157 (Slugify & Text Sanitization): wraps the `slug` crate's
+    // one function — no configuration to type-check, since it takes
+    // no arguments (see this plan's own Decision log).
+    "slugify" => Some((vec![], Type::String)),
     _ => None,
   }
 }
