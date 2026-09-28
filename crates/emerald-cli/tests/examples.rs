@@ -1154,6 +1154,47 @@ fn postgres_users_em_prints_expected_sequence() {
   assert_eq!(compile_and_run("postgres_users.em"), "Ada\n30\n");
 }
 
+// Plan 139 (MySQL): unlike every other example in this table except
+// `postgres_users.em`, `mysql_users.em` needs a real, reachable MySQL
+// server — its own `Mysql.connect` connection string
+// (`mysql://root@localhost:3306/emerald_demo`) is a literal, hardcoded
+// string matching this plan's own Concrete Proof verbatim, so this
+// test starts a real, disposable MySQL via Docker (`testcontainers`/
+// `testcontainers-modules`), mapped to the fixed host port (3306)
+// that literal connection string implicitly assumes (MySQL's own
+// default port). `testcontainers_modules::mysql::Mysql` (unlike its
+// own `postgres::Postgres` sibling) has no `with_db_name`/
+// `with_host_auth` builder methods at all -- it always starts with an
+// empty root password and a default `test` database (its own module
+// doc) -- so `emerald_demo` is created via `with_init_sql` instead,
+// the mechanism this image's own doc comment names for exactly this
+// purpose.
+#[test]
+fn mysql_users_em_prints_expected_sequence() {
+  // Reached through `testcontainers_modules::testcontainers::*`, not a
+  // separate direct `testcontainers` dependency — see this crate's own
+  // `Cargo.toml` `testcontainers-modules` row for why.
+  use testcontainers_modules::mysql::Mysql as MysqlImage;
+  use testcontainers_modules::testcontainers::core::IntoContainerPort;
+  use testcontainers_modules::testcontainers::runners::SyncRunner;
+  use testcontainers_modules::testcontainers::ImageExt;
+
+  let _container = MysqlImage::default()
+    .with_init_sql(
+      "CREATE DATABASE IF NOT EXISTS emerald_demo;"
+        .to_string()
+        .into_bytes(),
+    )
+    .with_mapped_port(3306, 3306.tcp())
+    .start()
+    .expect(
+      "failed to start the MySQL testcontainer on fixed host port 3306 -- is Docker \
+       running, and is port 3306 already in use locally?",
+    );
+
+  assert_eq!(compile_and_run("mysql_users.em"), "Grace\ntrue\n");
+}
+
 // Plan 182 (Structured CLI Flag Parsing): `CliParser.new`/`.flag`/
 // `.option`/`.positional`/`.parse`/`.close`, `CliParseResult#flag`/
 // `#value`/`#positional_value`/`#help_requested`/`#help_text`/

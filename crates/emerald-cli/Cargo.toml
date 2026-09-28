@@ -78,7 +78,15 @@ base64 = "0.23"
 # dependency rather than re-vetting from scratch, the identical
 # `testcontainers-modules` `emerald-rt` already depends on and vets for
 # its own round-trip `#[cfg(test)]`s.
+# Plan 139 (MySQL): `mysql` feature added to this same
+# `testcontainers-modules` row -- `examples.rs`'s own
+# `mysql_users_em_prints_expected_sequence` test needs a real,
+# reachable MySQL server, the identical "no in-process mock, no
+# embedded mode" situation `postgres_users.em`'s own test above is
+# already in, reusing the same `testcontainers-modules` dependency
+# rather than adding a second one.
 testcontainers-modules = { version = "0.11", features = [
   "postgres",
+  "mysql",
   "blocking",
 ] }

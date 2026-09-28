@@ -745,6 +745,45 @@ postgres = { version = "0.19", features = [
 # promoted to direct" situation this file's own `p256`/`tempfile` rows
 # already disclose.
 postgres-types = "0.2"
+# Plan 139 (MySQL): real-checked at this plan's own authoring time
+# (2026-09-21, via lib.rs, since crates.io itself blocks bot access) —
+# `mysql` 28.0.2 (Sep 2026), MIT/Apache dual-licensed, `blackbeam/
+# rust-mysql-simple` (a different repository from `mysql_async`'s own
+# `blackbeam/mysql_async`), 229K downloads/month, 228 dependent crates.
+# A from-scratch, natively synchronous Rust MySQL client — verified
+# this session NOT to be `mysql_async` blocked-on internally, unlike
+# plan 138's `postgres`-over-`tokio-postgres` relationship — it shares
+# only the lower-level `mysql_common` protocol-codec crate with
+# `mysql_async`. No C dependency, no bundled or system
+# `libmysqlclient`. This plan therefore needs zero plan-94 async-to-
+# sync bridging machinery. No RustSec advisory found against `mysql`/
+# `mysql_common`. `Mysql.*`'s direct backing — see `mysql.rs`'s own
+# module doc for the full type-mapping table. `default-features =
+# false`: a real, disclosed correction found only by actually building
+# the workspace — this crate's own `default` feature set (`buffer-
+# pool`/`derive`/`minimal`) is not all harmless the way TLS being
+# opt-in suggested; `minimal` itself unconditionally enables `flate2/
+# zlib`, the C-backed backend `flate2`'s own row in this very file
+# (plan 130) deliberately pins `default-features = false, features =
+# ["miniz_oxide"]` specifically to keep out — Cargo's feature
+# unification silently pulled the C `zlib` backend into the same
+# `flate2` build alongside the pure-Rust `miniz_oxide`/`zlib-rs`
+# backends `flate2`'s/`zip`'s own rows already select, breaking the
+# link step workspace-wide (`undefined reference to inflateReset2`
+# etc. in the shared `emerald-rt` staticlib, surfacing as failures in
+# unrelated tests like `gzip_roundtrip_em_prints_expected_sequence`).
+# `buffer-pool`/`derive` are dropped too: neither is used by this
+# module (`derive` is `mysql_common`'s `#[derive(FromRow)]` macro for
+# caller-defined structs — `mysql.rs` reads columns off `mysql::Row`
+# directly, never derives it; `buffer-pool` is a pure internal
+# allocator optimization with no API surface, "does not enable
+# additional features" per its own docs.rs feature-flag listing).
+# Verified after this fix: `cargo tree -p emerald-rt -i flate2 -e
+# features` shows only `miniz_oxide`/`zlib-rs` reachable, no `zlib`/
+# `zlib-ng`/`zlib-ng-compat`/`cloudflare_zlib`. TLS remains out of
+# scope for v1 regardless (this plan's own Decision log) — `native-tls`/
+# `rustls` were never in this crate's default set to begin with.
+mysql = { version = "28", default-features = false }
 # Plan 138: `chrono` 0.4 — RustSec-clean (no open advisory as of this
 # plan's own authoring time), used here only for `NaiveDate`/
 # `NaiveTime`/`NaiveDateTime`/`DateTime<Utc>`'s own `to_string()`,
@@ -1190,7 +1229,16 @@ p256 = "0.13"
 # `#[cfg(test)]` fixtures are plain, non-`async fn` tests, matching
 # every other test in this file) forwards straight through to
 # `testcontainers/blocking` per this crate's own `[features]` table.
+# Plan 139 (MySQL): `mysql` feature added to this same
+# `testcontainers-modules` row -- MySQL, like Postgres, has no embedded/
+# in-memory mode to fall back to, so `mysql.rs`'s own `#[cfg(test)]`
+# round-trip tests spin up a real, disposable MySQL server via Docker
+# too (`testcontainers_modules::mysql::Mysql`), reusing the identical
+# `blocking`-runner infrastructure the `postgres` feature already
+# established rather than adding a second `testcontainers`-adjacent
+# dependency.
 testcontainers-modules = { version = "0.11", features = [
   "postgres",
+  "mysql",
   "blocking",
 ] }

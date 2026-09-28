@@ -5729,6 +5729,32 @@ struct Ctx<'a, 'ctx> {
   postgres_column_float64: FunctionValue<'ctx>,
   postgres_column_boolean: FunctionValue<'ctx>,
   postgres_column_is_null: FunctionValue<'ctx>,
+  /// Plan 139 (MySQL) — `Mysql.connect`/`.close`/`.execute_direct`/
+  /// `.prepare`/`.bind_string`/`.bind_int64`/`.bind_float64`/
+  /// `.bind_boolean`/`.bind_null`/`.execute`/`.query`/`.step`/
+  /// `.column_string`/`.column_int64`/`.column_float64`/
+  /// `.column_boolean`/`.column_is_null`, wrapping the synchronous
+  /// `mysql` crate. Every handle (connection, prepared statement,
+  /// result cursor) is a bare `i64`, the identical shape `Sqlite`/
+  /// `Postgres` immediately above use — no `Type::Newtype` receiver,
+  /// no separate instance-method dispatch arm.
+  mysql_connect: FunctionValue<'ctx>,
+  mysql_close: FunctionValue<'ctx>,
+  mysql_execute_direct: FunctionValue<'ctx>,
+  mysql_prepare: FunctionValue<'ctx>,
+  mysql_bind_string: FunctionValue<'ctx>,
+  mysql_bind_int64: FunctionValue<'ctx>,
+  mysql_bind_float64: FunctionValue<'ctx>,
+  mysql_bind_boolean: FunctionValue<'ctx>,
+  mysql_bind_null: FunctionValue<'ctx>,
+  mysql_execute: FunctionValue<'ctx>,
+  mysql_query: FunctionValue<'ctx>,
+  mysql_step: FunctionValue<'ctx>,
+  mysql_column_string: FunctionValue<'ctx>,
+  mysql_column_int64: FunctionValue<'ctx>,
+  mysql_column_float64: FunctionValue<'ctx>,
+  mysql_column_boolean: FunctionValue<'ctx>,
+  mysql_column_is_null: FunctionValue<'ctx>,
   /// Plan 97 (DNS Resolution) — `Dns.resolve`/`.resolve_all`/
   /// `.resolve_count`/`.configure`, wrapping `hickory-resolver`.
   dns_resolve: FunctionValue<'ctx>,
@@ -12949,6 +12975,93 @@ fn build_method_call<'ctx>(
           result.into_int_value(),
           context.i64_type().const_int(0, false),
           "postgresboolnarrow",
+        )
+        .map_err(|e| e.to_string())?;
+      return Ok((is_true.into(), ValKind::Bool));
+    }
+    return Ok((result, ret_kind));
+  }
+
+  // Plan 139's Decision log: `Mysql.connect`/`.close`/
+  // `.execute_direct`/`.prepare`/`.bind_string`/`.bind_int64`/
+  // `.bind_float64`/`.bind_boolean`/`.bind_null`/`.execute`/`.query`/
+  // `.step`/`.column_string`/`.column_int64`/`.column_float64`/
+  // `.column_boolean`/`.column_is_null` — the identical bare-`i64`-
+  // handle, reserved-namespace static-call shape `Sqlite`/`Postgres`
+  // immediately above use. `.bind_boolean`'s own `value` argument and
+  // `.step`/`.column_boolean`/`.column_is_null`'s own return all cross
+  // as a plain `i64` (0/1), widened/narrowed to a real `i1` at their
+  // own call sites, matching `Postgres`'s own convention exactly.
+  if recv_name == "Mysql" {
+    let mut call_args: Vec<inkwell::values::BasicMetadataValueEnum> = Vec::new();
+    for a in args {
+      let (v, _) = build_expr(
+        context,
+        builder,
+        a,
+        vars,
+        local_classes,
+        local_array_elem_types,
+        ctx,
+      )?;
+      call_args.push(v.into());
+    }
+    if method == "bind_boolean" {
+      if let Some(last) = call_args.pop() {
+        let widened = builder
+          .build_int_z_extend(
+            last.into_int_value(),
+            context.i64_type(),
+            "mysqlbindboolwide",
+          )
+          .map_err(|e| e.to_string())?;
+        call_args.push(widened.into());
+      }
+    }
+    let void_fv = match method {
+      "close" => Some(ctx.mysql_close),
+      "execute_direct" => Some(ctx.mysql_execute_direct),
+      "bind_string" => Some(ctx.mysql_bind_string),
+      "bind_int64" => Some(ctx.mysql_bind_int64),
+      "bind_float64" => Some(ctx.mysql_bind_float64),
+      "bind_boolean" => Some(ctx.mysql_bind_boolean),
+      "bind_null" => Some(ctx.mysql_bind_null),
+      _ => None,
+    };
+    if let Some(fv) = void_fv {
+      builder
+        .build_call(fv, &call_args, "mysqlstatictmp")
+        .map_err(|e| e.to_string())?;
+      return Ok((context.i64_type().const_int(0, false).into(), ValKind::Void));
+    }
+    let (fv, ret_kind) = match method {
+      "connect" => (ctx.mysql_connect, ValKind::Int64),
+      "prepare" => (ctx.mysql_prepare, ValKind::Int64),
+      "execute" => (ctx.mysql_execute, ValKind::Int64),
+      "query" => (ctx.mysql_query, ValKind::Int64),
+      "step" => (ctx.mysql_step, ValKind::Int64),
+      "column_string" => (ctx.mysql_column_string, ValKind::Str),
+      "column_int64" => (ctx.mysql_column_int64, ValKind::Int64),
+      "column_float64" => (ctx.mysql_column_float64, ValKind::Float64),
+      "column_boolean" => (ctx.mysql_column_boolean, ValKind::Int64),
+      "column_is_null" => (ctx.mysql_column_is_null, ValKind::Int64),
+      other => {
+        return Err(format!(
+          "codegen: unsupported Mysql static method `{other}`"
+        ))
+      }
+    };
+    let call = builder
+      .build_call(fv, &call_args, "mysqlstatictmp")
+      .map_err(|e| e.to_string())?;
+    let result = call_result(call)?;
+    if matches!(method, "step" | "column_boolean" | "column_is_null") {
+      let is_true = builder
+        .build_int_compare(
+          IntPredicate::NE,
+          result.into_int_value(),
+          context.i64_type().const_int(0, false),
+          "mysqlboolnarrow",
         )
         .map_err(|e| e.to_string())?;
       return Ok((is_true.into(), ValKind::Bool));
@@ -26636,6 +26749,101 @@ fn compile_to_object_impl(
     i64_ty.fn_type(&[i64_ty.into(), i64_ty.into()], false),
     Some(Linkage::External),
   );
+  // Plan 139 (MySQL): `Mysql.connect`/`.close`/`.execute_direct`/
+  // `.prepare`/`.bind_string`/`.bind_int64`/`.bind_float64`/
+  // `.bind_boolean`/`.bind_null`/`.execute`/`.query`/`.step`/
+  // `.column_string`/`.column_int64`/`.column_float64`/
+  // `.column_boolean`/`.column_is_null` -- every handle is a bare
+  // `i64`, the identical shape `Sqlite`/`Postgres` immediately above
+  // use. `.bind_boolean`'s own `value` and `.step`/`.column_boolean`/
+  // `.column_is_null`'s own return all cross as a plain `i64_ty`
+  // (0/1), widened/narrowed to a real `i1` at their own call sites,
+  // the same `Postgres` convention.
+  let mysql_connect = module.add_function(
+    "emerald_rt_mysql_connect",
+    i64_ty.fn_type(&[ptr_ty.into()], false),
+    Some(Linkage::External),
+  );
+  let mysql_close = module.add_function(
+    "emerald_rt_mysql_close",
+    void_ty.fn_type(&[i64_ty.into()], false),
+    Some(Linkage::External),
+  );
+  let mysql_execute_direct = module.add_function(
+    "emerald_rt_mysql_execute_direct",
+    void_ty.fn_type(&[i64_ty.into(), ptr_ty.into()], false),
+    Some(Linkage::External),
+  );
+  let mysql_prepare = module.add_function(
+    "emerald_rt_mysql_prepare",
+    i64_ty.fn_type(&[i64_ty.into(), ptr_ty.into()], false),
+    Some(Linkage::External),
+  );
+  let mysql_bind_string = module.add_function(
+    "emerald_rt_mysql_bind_string",
+    void_ty.fn_type(&[i64_ty.into(), i64_ty.into(), ptr_ty.into()], false),
+    Some(Linkage::External),
+  );
+  let mysql_bind_int64 = module.add_function(
+    "emerald_rt_mysql_bind_int64",
+    void_ty.fn_type(&[i64_ty.into(), i64_ty.into(), i64_ty.into()], false),
+    Some(Linkage::External),
+  );
+  let mysql_bind_float64 = module.add_function(
+    "emerald_rt_mysql_bind_float64",
+    void_ty.fn_type(&[i64_ty.into(), i64_ty.into(), f64_ty.into()], false),
+    Some(Linkage::External),
+  );
+  let mysql_bind_boolean = module.add_function(
+    "emerald_rt_mysql_bind_boolean",
+    void_ty.fn_type(&[i64_ty.into(), i64_ty.into(), i64_ty.into()], false),
+    Some(Linkage::External),
+  );
+  let mysql_bind_null = module.add_function(
+    "emerald_rt_mysql_bind_null",
+    void_ty.fn_type(&[i64_ty.into(), i64_ty.into()], false),
+    Some(Linkage::External),
+  );
+  let mysql_execute = module.add_function(
+    "emerald_rt_mysql_execute",
+    i64_ty.fn_type(&[i64_ty.into()], false),
+    Some(Linkage::External),
+  );
+  let mysql_query = module.add_function(
+    "emerald_rt_mysql_query",
+    i64_ty.fn_type(&[i64_ty.into()], false),
+    Some(Linkage::External),
+  );
+  let mysql_step = module.add_function(
+    "emerald_rt_mysql_step",
+    i64_ty.fn_type(&[i64_ty.into()], false),
+    Some(Linkage::External),
+  );
+  let mysql_column_string = module.add_function(
+    "emerald_rt_mysql_column_string",
+    ptr_ty.fn_type(&[i64_ty.into(), i64_ty.into()], false),
+    Some(Linkage::External),
+  );
+  let mysql_column_int64 = module.add_function(
+    "emerald_rt_mysql_column_int64",
+    i64_ty.fn_type(&[i64_ty.into(), i64_ty.into()], false),
+    Some(Linkage::External),
+  );
+  let mysql_column_float64 = module.add_function(
+    "emerald_rt_mysql_column_float64",
+    f64_ty.fn_type(&[i64_ty.into(), i64_ty.into()], false),
+    Some(Linkage::External),
+  );
+  let mysql_column_boolean = module.add_function(
+    "emerald_rt_mysql_column_boolean",
+    i64_ty.fn_type(&[i64_ty.into(), i64_ty.into()], false),
+    Some(Linkage::External),
+  );
+  let mysql_column_is_null = module.add_function(
+    "emerald_rt_mysql_column_is_null",
+    i64_ty.fn_type(&[i64_ty.into(), i64_ty.into()], false),
+    Some(Linkage::External),
+  );
   // Plan 97 (DNS Resolution).
   let dns_resolve = module.add_function(
     "emerald_rt_dns_resolve",
@@ -28779,6 +28987,23 @@ fn compile_to_object_impl(
     postgres_column_float64,
     postgres_column_boolean,
     postgres_column_is_null,
+    mysql_connect,
+    mysql_close,
+    mysql_execute_direct,
+    mysql_prepare,
+    mysql_bind_string,
+    mysql_bind_int64,
+    mysql_bind_float64,
+    mysql_bind_boolean,
+    mysql_bind_null,
+    mysql_execute,
+    mysql_query,
+    mysql_step,
+    mysql_column_string,
+    mysql_column_int64,
+    mysql_column_float64,
+    mysql_column_boolean,
+    mysql_column_is_null,
     dns_resolve,
     dns_resolve_all,
     dns_resolve_count,

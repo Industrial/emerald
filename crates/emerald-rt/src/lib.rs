@@ -266,6 +266,18 @@ mod path;
 // `zstds` rows already use for the same reason.
 #[path = "postgres.rs"]
 mod postgres_db;
+// Plan 139 (MySQL) — `Mysql.connect`/`.close`/`.execute_direct`/
+// `.prepare`/`.bind_string`/`.bind_int64`/`.bind_float64`/
+// `.bind_boolean`/`.bind_null`/`.execute`/`.query`/`.step`/
+// `.column_string`/`.column_int64`/`.column_float64`/`.column_boolean`/
+// `.column_is_null`, wrapping the synchronous `mysql` crate — see
+// `mysql.rs`'s own module doc. Named `mysql_db`, not `mysql` — this
+// crate's own `mod mysql` would shadow the external `mysql` crate this
+// module itself depends on, the identical shadowing dodge this file's
+// own `postgres_db`/`brotlis`/`csvs`/`tomls`/`urls`/`zstds` rows
+// already use for the same reason.
+#[path = "mysql.rs"]
+mod mysql_db;
 // Plan 145 (Process Spawning & Control) — `Process.run`/
 // `ProcessResult`, wrapping plain `std::process::Command` — see
 // `process.rs`'s own module doc.
@@ -4713,6 +4725,183 @@ pub unsafe extern "C" fn emerald_rt_postgres_column_boolean(cursor: i64, col: i6
 #[no_mangle]
 pub unsafe extern "C" fn emerald_rt_postgres_column_is_null(cursor: i64, col: i64) -> i64 {
   catch_and_raise(move || postgres_db::postgres_column_is_null(cursor, col))
+}
+
+// Plan 139 (MySQL): `Mysql.connect`/`.close`/`.execute_direct`/
+// `.prepare`/`.bind_string`/`.bind_int64`/`.bind_float64`/
+// `.bind_boolean`/`.bind_null`/`.execute`/`.query`/`.step`/
+// `.column_string`/`.column_int64`/`.column_float64`/`.column_boolean`/
+// `.column_is_null` -- see `mysql.rs`'s own module doc.
+
+/// `Mysql.connect(url: String): Int64`.
+///
+/// # Safety
+/// `url`, if non-null, must point to a valid, NUL-terminated C string.
+#[no_mangle]
+pub unsafe extern "C" fn emerald_rt_mysql_connect(url: *const c_char) -> i64 {
+  catch_and_raise(move || mysql_db::mysql_connect(url))
+}
+
+/// `Mysql.close(conn: Int64): Void`.
+///
+/// # Safety
+/// Always safe to call.
+#[no_mangle]
+pub unsafe extern "C" fn emerald_rt_mysql_close(conn: i64) {
+  catch_and_raise(move || mysql_db::mysql_close(conn))
+}
+
+/// `Mysql.execute_direct(conn: Int64, sql: String): Void`.
+///
+/// # Safety
+/// `conn` must be a live `Mysql` connection handle; `sql`, if
+/// non-null, must point to a valid, NUL-terminated C string.
+#[no_mangle]
+pub unsafe extern "C" fn emerald_rt_mysql_execute_direct(conn: i64, sql: *const c_char) {
+  catch_and_raise(move || mysql_db::mysql_execute_direct(conn, sql))
+}
+
+/// `Mysql.prepare(conn: Int64, sql: String): Int64`.
+///
+/// # Safety
+/// `conn` must be a live `Mysql` connection handle; `sql`, if
+/// non-null, must point to a valid, NUL-terminated C string.
+#[no_mangle]
+pub unsafe extern "C" fn emerald_rt_mysql_prepare(conn: i64, sql: *const c_char) -> i64 {
+  catch_and_raise(move || mysql_db::mysql_prepare(conn, sql))
+}
+
+/// `Mysql.bind_string(stmt: Int64, index: Int64, value: String): Void`.
+///
+/// # Safety
+/// `stmt` must be a live `Mysql` statement handle; `value`, if
+/// non-null, must point to a valid, NUL-terminated C string.
+#[no_mangle]
+pub unsafe extern "C" fn emerald_rt_mysql_bind_string(
+  stmt: i64,
+  index: i64,
+  value: *const c_char,
+) {
+  catch_and_raise(move || mysql_db::mysql_bind_string(stmt, index, value))
+}
+
+/// `Mysql.bind_int64(stmt: Int64, index: Int64, value: Int64): Void`.
+///
+/// # Safety
+/// `stmt` must be a live `Mysql` statement handle.
+#[no_mangle]
+pub unsafe extern "C" fn emerald_rt_mysql_bind_int64(stmt: i64, index: i64, value: i64) {
+  catch_and_raise(move || mysql_db::mysql_bind_int64(stmt, index, value))
+}
+
+/// `Mysql.bind_float64(stmt: Int64, index: Int64, value: Float64): Void`.
+///
+/// # Safety
+/// `stmt` must be a live `Mysql` statement handle.
+#[no_mangle]
+pub unsafe extern "C" fn emerald_rt_mysql_bind_float64(stmt: i64, index: i64, value: f64) {
+  catch_and_raise(move || mysql_db::mysql_bind_float64(stmt, index, value))
+}
+
+/// `Mysql.bind_boolean(stmt: Int64, index: Int64, value: Boolean): Void`
+/// — `value` crosses the FFI boundary as a plain `i64` (0/1); see
+/// `mysql.rs`'s own `mysql_bind_boolean` doc comment.
+///
+/// # Safety
+/// `stmt` must be a live `Mysql` statement handle.
+#[no_mangle]
+pub unsafe extern "C" fn emerald_rt_mysql_bind_boolean(stmt: i64, index: i64, value: i64) {
+  catch_and_raise(move || mysql_db::mysql_bind_boolean(stmt, index, value))
+}
+
+/// `Mysql.bind_null(stmt: Int64, index: Int64): Void`.
+///
+/// # Safety
+/// `stmt` must be a live `Mysql` statement handle.
+#[no_mangle]
+pub unsafe extern "C" fn emerald_rt_mysql_bind_null(stmt: i64, index: i64) {
+  catch_and_raise(move || mysql_db::mysql_bind_null(stmt, index))
+}
+
+/// `Mysql.execute(stmt: Int64): Int64`.
+///
+/// # Safety
+/// `stmt` must be a live `Mysql` statement handle.
+#[no_mangle]
+pub unsafe extern "C" fn emerald_rt_mysql_execute(stmt: i64) -> i64 {
+  catch_and_raise(move || mysql_db::mysql_execute(stmt))
+}
+
+/// `Mysql.query(stmt: Int64): Int64`.
+///
+/// # Safety
+/// `stmt` must be a live `Mysql` statement handle.
+#[no_mangle]
+pub unsafe extern "C" fn emerald_rt_mysql_query(stmt: i64) -> i64 {
+  catch_and_raise(move || mysql_db::mysql_query(stmt))
+}
+
+/// `Mysql.step(cursor: Int64): Boolean`.
+///
+/// # Safety
+/// `cursor` must be a live `Mysql` cursor handle.
+#[no_mangle]
+pub unsafe extern "C" fn emerald_rt_mysql_step(cursor: i64) -> i64 {
+  catch_and_raise(move || mysql_db::mysql_step(cursor))
+}
+
+/// `Mysql.column_string(cursor: Int64, col: Int64): String`.
+///
+/// # Safety
+/// `cursor` must be a live `Mysql` cursor handle, currently
+/// positioned on a real row (a prior `.step` returned `true`).
+#[no_mangle]
+pub unsafe extern "C" fn emerald_rt_mysql_column_string(cursor: i64, col: i64) -> *const c_char {
+  catch_and_raise(move || mysql_db::mysql_column_string(cursor, col))
+}
+
+/// `Mysql.column_int64(cursor: Int64, col: Int64): Int64`.
+///
+/// # Safety
+/// `cursor` must be a live `Mysql` cursor handle, currently
+/// positioned on a real row.
+#[no_mangle]
+pub unsafe extern "C" fn emerald_rt_mysql_column_int64(cursor: i64, col: i64) -> i64 {
+  catch_and_raise(move || mysql_db::mysql_column_int64(cursor, col))
+}
+
+/// `Mysql.column_float64(cursor: Int64, col: Int64): Float64`.
+///
+/// # Safety
+/// `cursor` must be a live `Mysql` cursor handle, currently
+/// positioned on a real row.
+#[no_mangle]
+pub unsafe extern "C" fn emerald_rt_mysql_column_float64(cursor: i64, col: i64) -> f64 {
+  catch_and_raise(move || mysql_db::mysql_column_float64(cursor, col))
+}
+
+/// `Mysql.column_boolean(cursor: Int64, col: Int64): Boolean` —
+/// crosses the FFI boundary as a plain `i64` (0/1); see `mysql.rs`'s
+/// own `mysql_column_boolean` doc comment.
+///
+/// # Safety
+/// `cursor` must be a live `Mysql` cursor handle, currently
+/// positioned on a real row.
+#[no_mangle]
+pub unsafe extern "C" fn emerald_rt_mysql_column_boolean(cursor: i64, col: i64) -> i64 {
+  catch_and_raise(move || mysql_db::mysql_column_boolean(cursor, col))
+}
+
+/// `Mysql.column_is_null(cursor: Int64, col: Int64): Boolean` —
+/// crosses the FFI boundary as a plain `i64` (0/1); see `mysql.rs`'s
+/// own `mysql_column_is_null` doc comment.
+///
+/// # Safety
+/// `cursor` must be a live `Mysql` cursor handle, currently
+/// positioned on a real row.
+#[no_mangle]
+pub unsafe extern "C" fn emerald_rt_mysql_column_is_null(cursor: i64, col: i64) -> i64 {
+  catch_and_raise(move || mysql_db::mysql_column_is_null(cursor, col))
 }
 
 // Plan 125 (Binary Serialization: bincode/msgpack): `Bincode.encode`/
