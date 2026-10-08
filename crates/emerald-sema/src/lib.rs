@@ -2712,6 +2712,18 @@ fn string_intrinsic_signature(method: &str) -> Option<(Vec<Type>, Type)> {
     // just above.
     "diff_lines" | "diff_words" => Some((vec![Type::String], Type::String)),
     "diff_ratio" => Some((vec![Type::String], Type::Float64)),
+    // Plan 155 (Fuzzy String Matching): wraps `strsim`'s five pairwise
+    // metrics. Both distances are edit counts, so `Int64`; all three
+    // similarities already come back in `[0.0, 1.0]` from `strsim`
+    // itself, so `Float64` with no scaling or inversion — see this
+    // plan's own Decision log. Argument shape mirrors `.diff_ratio`
+    // immediately above.
+    "levenshtein_distance" | "damerau_levenshtein_distance" => {
+      Some((vec![Type::String], Type::Int64))
+    }
+    "jaro_similarity" | "jaro_winkler_similarity" | "sorensen_dice_similarity" => {
+      Some((vec![Type::String], Type::Float64))
+    }
     _ => None,
   }
 }

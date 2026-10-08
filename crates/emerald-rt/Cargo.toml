@@ -119,6 +119,20 @@ slug = "0.1.6"
 # crate). No RustSec advisory found. Pure Rust. `String.diff_lines`/
 # `.diff_words`/`.diff_ratio`'s direct backing.
 similar = "3.2.0"
+# Plan 155 (Fuzzy String Matching): real-checked at this plan's own
+# authoring time (2026-09-21) — strsim 0.11.1, now maintained under the
+# `rapidfuzz` GitHub organization, MIT, 69.1M downloads/month, #7 in
+# crates.io's Algorithms category, `unsafe` forbidden, dependency-free.
+# Already resolved in this workspace's `Cargo.lock` as a transitive
+# dependency of `clap`/`config`, so taking it on directly adds no new
+# package to the lock. No RustSec advisory found. Pure Rust.
+# `String.levenshtein_distance`/`.damerau_levenshtein_distance`/
+# `.jaro_similarity`/`.jaro_winkler_similarity`/
+# `.sorensen_dice_similarity`'s direct backing. Every `strsim` function
+# operates over `str::chars()` (Unicode codepoints), not bytes, so these
+# intrinsics are codepoint-aware for free — see this plan's own
+# Decision log.
+strsim = "0.11.1"
 # Plan 110: real-checked at this plan's own authoring time (2026-09-22,
 # via docs.rs) - aes-gcm 0.11.1 (Aug 21 2026), chacha20poly1305 0.11.0
 # (Sep 17 2026), both RustCrypto (github:rustcrypto:aeads), both pure

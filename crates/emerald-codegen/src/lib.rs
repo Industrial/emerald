@@ -5135,6 +5135,17 @@ struct Ctx<'a, 'ctx> {
   rt_string_diff_lines: FunctionValue<'ctx>,
   rt_string_diff_words: FunctionValue<'ctx>,
   rt_string_diff_ratio: FunctionValue<'ctx>,
+  /// Plan 155 (Fuzzy String Matching): `String.levenshtein_distance`/
+  /// `.damerau_levenshtein_distance`/`.jaro_similarity`/
+  /// `.jaro_winkler_similarity`/`.sorensen_dice_similarity` — the same
+  /// two-`ptr_ty`-argument shape as `rt_string_diff_ratio` just above,
+  /// the two distances returning `i64` like `string_split_count`, the
+  /// three similarities returning `f64` like `string_to_f`.
+  rt_string_levenshtein_distance: FunctionValue<'ctx>,
+  rt_string_damerau_levenshtein_distance: FunctionValue<'ctx>,
+  rt_string_jaro_similarity: FunctionValue<'ctx>,
+  rt_string_jaro_winkler_similarity: FunctionValue<'ctx>,
+  rt_string_sorensen_dice_similarity: FunctionValue<'ctx>,
   /// Plan 45's Decision log: `File` reuses plan 12's `Name.method(args)`
   /// dispatch shape but is a separate, hard-coded arm in `build_method_
   /// call` — `File` is never a `ModuleDef`, so it never populates
@@ -13941,6 +13952,14 @@ fn build_method_call<'ctx>(
       "diff_lines" => (ctx.rt_string_diff_lines, ValKind::Str),
       "diff_words" => (ctx.rt_string_diff_words, ValKind::Str),
       "diff_ratio" => (ctx.rt_string_diff_ratio, ValKind::Float64),
+      // Plan 155 (Fuzzy String Matching).
+      "levenshtein_distance" => (ctx.rt_string_levenshtein_distance, ValKind::Int64),
+      "damerau_levenshtein_distance" => {
+        (ctx.rt_string_damerau_levenshtein_distance, ValKind::Int64)
+      }
+      "jaro_similarity" => (ctx.rt_string_jaro_similarity, ValKind::Float64),
+      "jaro_winkler_similarity" => (ctx.rt_string_jaro_winkler_similarity, ValKind::Float64),
+      "sorensen_dice_similarity" => (ctx.rt_string_sorensen_dice_similarity, ValKind::Float64),
       other => return Err(format!("codegen: unsupported String method `{other}`")),
     };
     let call = builder
@@ -24204,6 +24223,32 @@ fn compile_to_object_impl(
     f64_ty.fn_type(&[ptr_ty.into(), ptr_ty.into()], false),
     Some(Linkage::External),
   );
+  // Plan 155 (Fuzzy String Matching).
+  let rt_string_levenshtein_distance = module.add_function(
+    "emerald_rt_string_levenshtein_distance",
+    i64_ty.fn_type(&[ptr_ty.into(), ptr_ty.into()], false),
+    Some(Linkage::External),
+  );
+  let rt_string_damerau_levenshtein_distance = module.add_function(
+    "emerald_rt_string_damerau_levenshtein_distance",
+    i64_ty.fn_type(&[ptr_ty.into(), ptr_ty.into()], false),
+    Some(Linkage::External),
+  );
+  let rt_string_jaro_similarity = module.add_function(
+    "emerald_rt_string_jaro_similarity",
+    f64_ty.fn_type(&[ptr_ty.into(), ptr_ty.into()], false),
+    Some(Linkage::External),
+  );
+  let rt_string_jaro_winkler_similarity = module.add_function(
+    "emerald_rt_string_jaro_winkler_similarity",
+    f64_ty.fn_type(&[ptr_ty.into(), ptr_ty.into()], false),
+    Some(Linkage::External),
+  );
+  let rt_string_sorensen_dice_similarity = module.add_function(
+    "emerald_rt_string_sorensen_dice_similarity",
+    f64_ty.fn_type(&[ptr_ty.into(), ptr_ty.into()], false),
+    Some(Linkage::External),
+  );
   let file_read = module.add_function(
     "emerald_file_read",
     ptr_ty.fn_type(&[ptr_ty.into()], false),
@@ -28571,6 +28616,11 @@ fn compile_to_object_impl(
     rt_string_diff_lines,
     rt_string_diff_words,
     rt_string_diff_ratio,
+    rt_string_levenshtein_distance,
+    rt_string_damerau_levenshtein_distance,
+    rt_string_jaro_similarity,
+    rt_string_jaro_winkler_similarity,
+    rt_string_sorensen_dice_similarity,
     file_read,
     file_write,
     gets,

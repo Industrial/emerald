@@ -879,6 +879,25 @@ fn text_diffing_proof_em_prints_expected_sequence() {
   );
 }
 
+// Plan 155 (Fuzzy String Matching): `String.levenshtein_distance`/
+// `.damerau_levenshtein_distance`/`.jaro_similarity`/
+// `.jaro_winkler_similarity`/`.sorensen_dice_similarity`, wrapping
+// `strsim` -- see `fuzzy_string_matching_proof.em`'s own header
+// comment. The two distances are exact integers; the three
+// similarities print through `emerald_print_f64`'s own `%g`, so the
+// asserted text is `strsim`'s real value rounded to six significant
+// digits (jaro `0.9444444444444445`, jaro-winkler `0.9611111111111111`)
+// -- the full-precision values are pinned separately by this plan's own
+// `emerald-rt` Rust-side tests against `strsim`'s freshly computed
+// output.
+#[test]
+fn fuzzy_string_matching_proof_em_prints_expected_sequence() {
+  assert_eq!(
+    compile_and_run("fuzzy_string_matching_proof.em"),
+    "3\n0.944444\n0.961111\n1\n0.25\n"
+  );
+}
+
 // Plan 163 (Arbitrary-Precision Integers & Decimals): `BigInt`
 // (`num-bigint`, a `crate::handle`-registry opaque `Int64` handle) and
 // `Decimal` (`rust_decimal`, a packed two-`Int64`-field class) — the

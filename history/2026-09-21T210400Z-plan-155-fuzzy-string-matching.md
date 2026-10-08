@@ -10,16 +10,16 @@ maestro:
 todos:
   - id: leaf-strsim-rt-crate
     content: "Add `strsim = \"0.11.1\"` to `crates/emerald-rt/Cargo.toml`. Both string arguments are read via the plan-154-established `CStr::from_ptr(...).to_bytes()` + `String::from_utf8_lossy(...)` policy before being handed to `strsim`'s own functions, which internally operate over `char`s (Unicode codepoints, via `str::chars()`), not bytes — so distances/similarities computed by this plan are already codepoint-aware, not byte-aware, with no extra work: a real, free benefit of `strsim`'s own implementation choice, not something this plan had to build."
-    status: pending
+    status: done
   - id: leaf-distance-functions
     content: "`emerald_rt_string_levenshtein_distance(a, b) -> i64` (`strsim::levenshtein(&a, &b) as i64`) and `emerald_rt_string_damerau_levenshtein_distance(a, b) -> i64` (`strsim::damerau_levenshtein(&a, &b) as i64` — the real, unrestricted Damerau-Levenshtein distance, which counts one adjacent transposition as a single edit, unlike plain Levenshtein). Exposed as `String.levenshtein_distance(self, other: String): Int64` / `.damerau_levenshtein_distance(self, other: String): Int64`, dispatched inside plan 45's existing `recv_ty == Type::String` `MethodCall` arm."
-    status: pending
+    status: done
   - id: leaf-similarity-functions
     content: "`emerald_rt_string_jaro_similarity(a, b) -> f64` (`strsim::jaro(&a, &b)`), `emerald_rt_string_jaro_winkler_similarity(a, b) -> f64` (`strsim::jaro_winkler(&a, &b)`), `emerald_rt_string_sorensen_dice_similarity(a, b) -> f64` (`strsim::sorensen_dice(&a, &b)`) — all three already return `f64` in `[0.0, 1.0]` where `1.0` means an exact match, requiring zero scaling/inversion; exposed as `Float64`-returning `String` methods, the same zero-marshaling path plan 59 already established for every existing `Float64` extern."
-    status: pending
+    status: done
   - id: leaf-example-and-rust-tests
     content: "Add `examples/fuzzy_string_matching_proof.em` (the Concrete Proof below) to `emerald-cli/tests/examples.rs`'s checked table. Add `#[test]`s in `emerald-rt` asserting each of the five functions against the textbook canonical values used in the proof (`levenshtein(\"kitten\", \"sitting\") == 3`, `jaro(\"MARTHA\", \"MARHTA\")` against Winkler's own 1990 paper's worked example, etc.) directly against `strsim`'s own computed output, not hand-derived numbers."
-    status: pending
+    status: done
 isProject: false
 ---
 
@@ -156,3 +156,55 @@ rather than only Levenshtein. `"night"`/`"nacht"` share exactly one bigram
   with a hypothetical future `Regexp` plan, which plan 45's own Decision
   log already named as explicitly out of scope for that plan too), and
   `Hamming`/OSA distance (see above).
+
+## Update (EXECUTE, 2026-10-08) — all four leaves done
+
+All five intrinsics ship exactly as scoped; nothing was narrowed, renamed,
+or deferred.
+
+- **`leaf-strsim-rt-crate`** — `strsim = "0.11.1"` added to
+  `crates/emerald-rt/Cargo.toml`, with the usual real-checked dependency
+  comment. One real, disclosed difference from this plan's own
+  expectation: `strsim` was **already resolved in this workspace's
+  `Cargo.lock`** as a transitive dependency of `clap` (plan 182) and
+  `config` (plan 183), so taking it on directly added no new package to
+  the lock at all — `Cargo.lock` is byte-identical before and after, and
+  this plan's commit touches no lock line. `crates/emerald-rt/src/fuzzy.rs`
+  is a new module, registered as `mod fuzzy;` (not `mod strsim;`, dodging
+  the same external-crate-name shadowing `csvs`/`tomls`/`urls`/`slugify`
+  already disclose).
+- **`leaf-distance-functions`** / **`leaf-similarity-functions`** — the
+  five `emerald_rt_string_*` `extern "C"` shims sit next to plan 156's
+  `.diff_ratio` in `crates/emerald-rt/src/lib.rs`, each wrapped in the
+  existing `catch_and_raise`. Sema wires them into plan 45's existing
+  `recv_ty == Type::String` `MethodCall` arm as
+  `(vec![Type::String], Type::Int64)` for the two distances and
+  `(vec![Type::String], Type::Float64)` for the three similarities;
+  codegen adds the five `FunctionValue` fields, the five
+  `module.add_function` declarations (`i64_ty`/`f64_ty` over two
+  `ptr_ty` arguments), and the five `ValKind` dispatch arms. Zero new
+  marshaling code, exactly as the Decision log predicted.
+- **`leaf-example-and-rust-tests`** — `examples/fuzzy_string_matching_proof.em`
+  is in `emerald-cli/tests/examples.rs`'s checked table as
+  `fuzzy_string_matching_proof_em_prints_expected_sequence`. Five
+  `#[test]`s in `fuzzy.rs` assert against `strsim`'s own freshly computed
+  output, not hand-derived numbers (the jaro/jaro-winkler test compares
+  the FFI result to a direct `strsim::jaro`/`jaro_winkler` call rather
+  than to a literal).
+
+One real detail this plan's "Concrete proof" section did not anticipate:
+`puts` on a `Float64` goes through `emerald_print_f64`'s `printf("%g\n")`,
+so the three similarities print to **six significant digits**, not full
+`f64` precision — the example's asserted text is `0.944444` / `0.961111`
+/ `0.25`, while `strsim`'s real values are `0.9444444444444445` /
+`0.9611111111111111` / `0.25`. That is a pre-existing property of this
+runtime's own float printing (unchanged by this plan), disclosed here
+rather than left to surprise a reader comparing the example's output
+against the textbook figures; the full-precision values are pinned by the
+`emerald-rt` Rust-side tests, which never go through `%g`.
+
+Verified: `cargo nextest run --workspace` green, `cargo clippy --workspace
+--all-targets` clean, `treefmt` clean. Independently re-verified beyond
+the test suite's own report — `examples/fuzzy_string_matching_proof.em`
+compiled and ran through the real CLI, printing `3` / `0.944444` /
+`0.961111` / `1` / `0.25` in exactly that order.

@@ -393,6 +393,13 @@ mod slugify;
 // `.diff_ratio`, wrapping `similar` — see `diffing.rs`'s own module
 // doc.
 mod diffing;
+// Plan 155 (Fuzzy String Matching) — `String.levenshtein_distance`/
+// `.damerau_levenshtein_distance`/`.jaro_similarity`/
+// `.jaro_winkler_similarity`/`.sorensen_dice_similarity`, wrapping
+// `strsim` — see `fuzzy.rs`'s own module doc. Named `fuzzy`, not
+// `strsim`, to dodge the same external-crate-name collision
+// `csvs`/`tomls`/`urls`/`slugify` already disclose.
+mod fuzzy;
 // Plan 131 (Zstandard Compression) -- `Zstd.compress`/`.decompress`,
 // `ZstdWriter.open`/`#write_chunk`/`#close`, `ZstdReader.open`/
 // `#read_chunk`/`#close`, wrapping `zstd` -- see `zstd.rs`'s own
@@ -4777,11 +4784,7 @@ pub unsafe extern "C" fn emerald_rt_mysql_prepare(conn: i64, sql: *const c_char)
 /// `stmt` must be a live `Mysql` statement handle; `value`, if
 /// non-null, must point to a valid, NUL-terminated C string.
 #[no_mangle]
-pub unsafe extern "C" fn emerald_rt_mysql_bind_string(
-  stmt: i64,
-  index: i64,
-  value: *const c_char,
-) {
+pub unsafe extern "C" fn emerald_rt_mysql_bind_string(stmt: i64, index: i64, value: *const c_char) {
   catch_and_raise(move || mysql_db::mysql_bind_string(stmt, index, value))
 }
 
@@ -5329,6 +5332,63 @@ pub unsafe extern "C" fn emerald_rt_string_diff_words(
 #[no_mangle]
 pub unsafe extern "C" fn emerald_rt_string_diff_ratio(a: *const c_char, b: *const c_char) -> f64 {
   catch_and_raise(move || diffing::string_diff_ratio(a, b))
+}
+
+// Plan 155 (Fuzzy String Matching): `String.levenshtein_distance`/
+// `.damerau_levenshtein_distance`/`.jaro_similarity`/
+// `.jaro_winkler_similarity`/`.sorensen_dice_similarity` -- see
+// `fuzzy.rs`'s own module doc. Five pure `(String, String) -> scalar`
+// functions, the same two-`*const c_char`-argument shape plan 156's
+// `.diff_ratio` just above already established.
+
+/// # Safety
+/// `a`/`b`, if non-null, must point to a valid, NUL-terminated C string.
+#[no_mangle]
+pub unsafe extern "C" fn emerald_rt_string_levenshtein_distance(
+  a: *const c_char,
+  b: *const c_char,
+) -> i64 {
+  catch_and_raise(move || fuzzy::string_levenshtein_distance(a, b))
+}
+
+/// # Safety
+/// `a`/`b`, if non-null, must point to a valid, NUL-terminated C string.
+#[no_mangle]
+pub unsafe extern "C" fn emerald_rt_string_damerau_levenshtein_distance(
+  a: *const c_char,
+  b: *const c_char,
+) -> i64 {
+  catch_and_raise(move || fuzzy::string_damerau_levenshtein_distance(a, b))
+}
+
+/// # Safety
+/// `a`/`b`, if non-null, must point to a valid, NUL-terminated C string.
+#[no_mangle]
+pub unsafe extern "C" fn emerald_rt_string_jaro_similarity(
+  a: *const c_char,
+  b: *const c_char,
+) -> f64 {
+  catch_and_raise(move || fuzzy::string_jaro_similarity(a, b))
+}
+
+/// # Safety
+/// `a`/`b`, if non-null, must point to a valid, NUL-terminated C string.
+#[no_mangle]
+pub unsafe extern "C" fn emerald_rt_string_jaro_winkler_similarity(
+  a: *const c_char,
+  b: *const c_char,
+) -> f64 {
+  catch_and_raise(move || fuzzy::string_jaro_winkler_similarity(a, b))
+}
+
+/// # Safety
+/// `a`/`b`, if non-null, must point to a valid, NUL-terminated C string.
+#[no_mangle]
+pub unsafe extern "C" fn emerald_rt_string_sorensen_dice_similarity(
+  a: *const c_char,
+  b: *const c_char,
+) -> f64 {
+  catch_and_raise(move || fuzzy::string_sorensen_dice_similarity(a, b))
 }
 
 // Plan 127 (INI Configuration Files): `Ini.parse`/`.load`,

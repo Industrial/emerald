@@ -375,6 +375,21 @@ self-flagged as such by their own authors, unchanged here.
 
 **Status (2026-09-27, direct source audit, not doc claims):** done — 102 (WebSocket), 104 (SSE), 105 (multipart), 106 (advanced HTTP), 111 (asymmetric crypto), 114 (JWT), 116 (X.509), 184 (TOTP/2FA), 185 (OAuth2), 120 (YAML), 127 (INI), 124 (XML), 189 (CBOR) — all 13 verified against real source (modules/examples/sema wiring); 116/124/184/185/189 had stale plan-file bookkeeping, corrected in place. Still open — 139 (MySQL), 140 (Redis), 143 (S3), 148 (file locking), 149 (fs watching), 151 (signal handling), 155 (fuzzy matching), 158 (markdown), 171 (templating), 169 (metrics), 170 (OpenTelemetry), 176 (SMTP), 188 (graph algorithms) — 13 plans, zero source footprint confirmed for each. **157 (slugify) and 156 (diffing) shipped 2026-09-27** — `crates/emerald-rt/src/slugify.rs`/`diffing.rs`, `String.slugify`/`.diff_lines`/`.diff_words`/`.diff_ratio`, both verified via full `cargo nextest run --workspace` (1366/1366) + real compiled-binary execution; see each plan's own "Update (EXECUTE)" section. **138 (PostgreSQL) shipped 2026-09-28** by a concurrent agent working this same session — see `plan-of-plans.md`'s own Extended-tier row for the full account.
 
+**Status (2026-10-08, this tier's running tally):** **139 (MySQL) shipped
+2026-09-28** — `crates/emerald-rt/src/mysql.rs`, committed as `d4d7250`
+after the 2026-09-27 audit line above was written, which is why that line
+still lists it as open. **155 (fuzzy matching) shipped 2026-10-08** —
+`crates/emerald-rt/src/fuzzy.rs`, `String.levenshtein_distance`/
+`.damerau_levenshtein_distance`/`.jaro_similarity`/
+`.jaro_winkler_similarity`/`.sorensen_dice_similarity` wrapping `strsim`
+0.11.1; see plan 155's own "Update (EXECUTE)" section, including the one
+real surprise (`strsim` was already resolved in `Cargo.lock` transitively
+via `clap`/`config`, so the lock needed no change at all). Still open in
+this tier as of this line — 140 (Redis), 143 (S3), 148 (file locking), 149
+(fs watching), 151 (signal handling), 158 (markdown), 169 (metrics), 170
+(OpenTelemetry), 171 (templating), 176 (SMTP), 188 (graph algorithms): 11
+plans.
+
 ### 5.D Specialized / stretch (real, honestly narrow — unchanged from the batch's own self-assessment)
 
 | Domain | Plans |
