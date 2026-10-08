@@ -133,6 +133,20 @@ similar = "3.2.0"
 # intrinsics are codepoint-aware for free — see this plan's own
 # Decision log.
 strsim = "0.11.1"
+# Plan 140 (Redis): real-checked at this plan's own EXECUTE time
+# (2026-10-08, via `cargo info redis`) — redis 1.7.1, BSD-3-Clause,
+# repo `redis-rs/redis-rs`, a genuinely stable `1.x` line rather than a
+# still-pre-1.0 crate. Implements RESP natively in Rust with no C
+# dependency. `default-features = false` with an explicit feature list:
+# this plan wraps the **synchronous** `Connection` only, so none of
+# `redis`'s async stack (`tokio-comp`/`aio`) is pulled in and none of
+# plan 94's async-to-sync bridging is needed. `streams`/`geospatial`/
+# `script`/`acl`/`num-bigint` (its own defaults) are all deliberately
+# off — each is a command family this plan's own Decision log places out
+# of scope, and leaving them off keeps the dependency surface honest
+# about what is actually reachable from Emerald. No RustSec advisory
+# found. `Redis.*`'s direct backing.
+redis = { version = "1.7.1", default-features = false }
 # Plan 110: real-checked at this plan's own authoring time (2026-09-22,
 # via docs.rs) - aes-gcm 0.11.1 (Aug 21 2026), chacha20poly1305 0.11.0
 # (Sep 17 2026), both RustCrypto (github:rustcrypto:aeads), both pure
@@ -1251,8 +1265,15 @@ p256 = "0.13"
 # `blocking`-runner infrastructure the `postgres` feature already
 # established rather than adding a second `testcontainers`-adjacent
 # dependency.
+# Plan 140 (Redis): `redis` feature added to this same row -- Redis, like
+# Postgres and MySQL, has no embedded/in-memory mode to fall back to, so
+# `redis.rs`'s own `#[cfg(test)]` round-trip tests spin up a real,
+# disposable Redis via Docker too (`testcontainers_modules::redis::
+# Redis`), reusing the identical `blocking`-runner infrastructure the
+# `postgres` feature already established.
 testcontainers-modules = { version = "0.11", features = [
   "postgres",
   "mysql",
+  "redis",
   "blocking",
 ] }

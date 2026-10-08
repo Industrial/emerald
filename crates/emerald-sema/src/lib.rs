@@ -5207,6 +5207,117 @@ fn infer_expr_type(
       )?;
       Ok(ret)
     }
+    // Plan 140's Decision log: `Redis.connect`/`.close`/`.get`/`.set`/
+    // `.set_ex`/`.expire`/`.del`/`.exists`/`.incr`/`.incr_by`/`.lpush`/
+    // `.rpush`/`.lrange`/`.llen`/`.hset`/`.hget`/`.hgetall`/`.hdel`/
+    // `.sadd`/`.smembers`/`.srem`/`.publish`/`.subscribe`/
+    // `.next_message`/`.close_pubsub` — the identical single-arm,
+    // bare-`Int64`-handle shape plans 137/138/139's `Sqlite`/`Postgres`/
+    // `Mysql` blocks above use, for calling-convention uniformity across
+    // every driver in this batch. No function in this surface is
+    // `Result`-wrapped: a real `redis::RedisError` or a closed/unknown
+    // handle raises a plain, catchable `NativeError` instead.
+    //
+    // Three methods return `Option[String]` rather than `String`, and
+    // that is the honest type rather than a convenience: a Redis cache
+    // miss (`GET`/`HGET` on a key or field that is not there) is the
+    // single most ordinary outcome of using Redis at all, never an
+    // error, and `next_message` can likewise deliver a payload that is
+    // not decodable as text. `Option$String`'s own unconditional
+    // pre-instantiation (in `check_program`) is what `Env.get`/
+    // `Encoding.decode_strict` already rely on, reused unchanged.
+    //
+    // `lrange`/`smembers` are `Hash[Int64, String]` and `hgetall` is
+    // `Hash[String, String]` — not `Array[String]` — because `Array[T]`
+    // carries no runtime length metadata in this compiler (plan 45),
+    // so a variable-length reply cannot honestly become one. See plan
+    // 140's own Decision log for why plan 138 resolved the same
+    // constraint oppositely for Postgres array columns.
+    Expr::MethodCall(recv, method, args)
+      if matches!(&recv.node, Expr::Ident(n) if n == "Redis") =>
+    {
+      let option_string = Type::Enum("Option$String".to_string());
+      let indexed_hash = Type::Hash(Box::new(Type::Int64), Box::new(Type::String));
+      let string_hash = Type::Hash(Box::new(Type::String), Box::new(Type::String));
+      let (expected_params, ret) = match method.as_str() {
+        "connect" => (vec![Type::String], Type::Int64),
+        "close" | "close_pubsub" => (vec![Type::Int64], Type::Void),
+        "get" => (vec![Type::Int64, Type::String], option_string.clone()),
+        "set" => (
+          vec![Type::Int64, Type::String, Type::String],
+          Type::Void,
+        ),
+        "set_ex" => (
+          vec![Type::Int64, Type::String, Type::String, Type::Int64],
+          Type::Void,
+        ),
+        "expire" => (
+          vec![Type::Int64, Type::String, Type::Int64],
+          Type::Boolean,
+        ),
+        "del" => (vec![Type::Int64, Type::String], Type::Int64),
+        "exists" => (vec![Type::Int64, Type::String], Type::Boolean),
+        "incr" => (vec![Type::Int64, Type::String], Type::Int64),
+        "incr_by" => (
+          vec![Type::Int64, Type::String, Type::Int64],
+          Type::Int64,
+        ),
+        "lpush" | "rpush" => (
+          vec![Type::Int64, Type::String, Type::String],
+          Type::Int64,
+        ),
+        "lrange" => (
+          vec![Type::Int64, Type::String, Type::Int64, Type::Int64],
+          indexed_hash.clone(),
+        ),
+        "llen" => (vec![Type::Int64, Type::String], Type::Int64),
+        "hset" => (
+          vec![Type::Int64, Type::String, Type::String, Type::String],
+          Type::Void,
+        ),
+        "hget" => (
+          vec![Type::Int64, Type::String, Type::String],
+          option_string.clone(),
+        ),
+        "hgetall" => (vec![Type::Int64, Type::String], string_hash),
+        "hdel" => (
+          vec![Type::Int64, Type::String, Type::String],
+          Type::Int64,
+        ),
+        "sadd" => (
+          vec![Type::Int64, Type::String, Type::String],
+          Type::Int64,
+        ),
+        "smembers" => (vec![Type::Int64, Type::String], indexed_hash),
+        "srem" => (
+          vec![Type::Int64, Type::String, Type::String],
+          Type::Int64,
+        ),
+        "publish" => (
+          vec![Type::Int64, Type::String, Type::String],
+          Type::Int64,
+        ),
+        "subscribe" => (vec![Type::Int64, Type::String], Type::Int64),
+        "next_message" => (vec![Type::Int64], option_string),
+        other => {
+          return Err(Diagnostic::new(
+            format!("Redis has no static method `{other}`"),
+            expr.span,
+          ));
+        }
+      };
+      check_args(
+        method,
+        args,
+        &expected_params,
+        env,
+        sigs,
+        classes,
+        self_fields,
+        gctx,
+      )?;
+      Ok(ret)
+    }
     // Plan 109's Decision log: `Sha256.hash`/`Sha512.hash`/`Sha3_256.
     // hash`/`Sha3_512.hash`/`Blake3.hash`/`Md5.hash` — six reserved-
     // namespace static intrinsics, identically shaped to `Regex.

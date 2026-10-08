@@ -85,8 +85,14 @@ base64 = "0.23"
 # embedded mode" situation `postgres_users.em`'s own test above is
 # already in, reusing the same `testcontainers-modules` dependency
 # rather than adding a second one.
+# Plan 140 (Redis): `redis` feature added to this same
+# `testcontainers-modules` row -- `examples.rs`'s own
+# `redis_counter_em_prints_expected_sequence` test needs a real,
+# reachable Redis server for the same reason the Postgres and MySQL
+# tests above do, reusing the same dependency rather than adding one.
 testcontainers-modules = { version = "0.11", features = [
   "postgres",
   "mysql",
+  "redis",
   "blocking",
 ] }

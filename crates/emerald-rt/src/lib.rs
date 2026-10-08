@@ -278,6 +278,19 @@ mod postgres_db;
 // already use for the same reason.
 #[path = "mysql.rs"]
 mod mysql_db;
+// Plan 140 (Redis) — `Redis.connect`/`.close`/`.get`/`.set`/`.set_ex`/
+// `.expire`/`.del`/`.exists`/`.incr`/`.incr_by`/`.lpush`/`.rpush`/
+// `.lrange`/`.llen`/`.hset`/`.hget`/`.hgetall`/`.hdel`/`.sadd`/
+// `.smembers`/`.srem`/`.publish`/`.subscribe`/`.next_message`/
+// `.close_pubsub`, wrapping the synchronous side of `redis` (redis-rs) —
+// see `redis.rs`'s own module doc, including the two real deviations
+// from plan 140's own leaf text that reading `redis-rs`'s source
+// surfaced. Named `redis_kv`, not `redis` — this crate's own `mod redis`
+// would shadow the external `redis` crate this module itself depends on,
+// the identical shadowing dodge this file's own `postgres_db`/`mysql_db`/
+// `brotlis`/`csvs`/`tomls`/`urls`/`zstds` rows already use.
+#[path = "redis.rs"]
+mod redis_kv;
 // Plan 145 (Process Spawning & Control) — `Process.run`/
 // `ProcessResult`, wrapping plain `std::process::Command` — see
 // `process.rs`'s own module doc.
@@ -5389,6 +5402,255 @@ pub unsafe extern "C" fn emerald_rt_string_sorensen_dice_similarity(
   b: *const c_char,
 ) -> f64 {
   catch_and_raise(move || fuzzy::string_sorensen_dice_similarity(a, b))
+}
+
+// Plan 140 (Redis): `Redis.connect`/`.close`/`.get`/`.set`/`.set_ex`/
+// `.expire`/`.del`/`.exists`/`.incr`/`.incr_by`/`.lpush`/`.rpush`/
+// `.lrange`/`.llen`/`.hset`/`.hget`/`.hgetall`/`.hdel`/`.sadd`/
+// `.smembers`/`.srem`/`.publish`/`.subscribe`/`.next_message`/
+// `.close_pubsub` -- see `redis.rs`'s own module doc. Every handle is a
+// bare `i64` in plan 93's registry, the identical calling convention
+// `Sqlite`/`Postgres`/`Mysql` already use. `.get`/`.hget` return a
+// nullable `*const c_char` that `emerald-codegen`'s own call site turns
+// into a real `Option[String]` (the `Env.get` shape); `.lrange`/
+// `.smembers`/`.hgetall` return a real `Hash` buffer as a plain pointer.
+
+/// # Safety
+/// `url`, if non-null, must point to a valid, NUL-terminated C string.
+#[no_mangle]
+pub unsafe extern "C" fn emerald_rt_redis_connect(url: *const c_char) -> i64 {
+  catch_and_raise(move || redis_kv::redis_connect(url))
+}
+
+/// # Safety
+/// Closing an already-closed or unknown handle is a harmless no-op.
+#[no_mangle]
+pub unsafe extern "C" fn emerald_rt_redis_close(conn: i64) {
+  catch_and_raise(move || redis_kv::redis_close(conn))
+}
+
+/// # Safety
+/// `key`, if non-null, must point to a valid, NUL-terminated C string.
+#[no_mangle]
+pub unsafe extern "C" fn emerald_rt_redis_get(conn: i64, key: *const c_char) -> *const c_char {
+  catch_and_raise(move || redis_kv::redis_get(conn, key))
+}
+
+/// # Safety
+/// `key`/`value`, if non-null, must point to valid, NUL-terminated C
+/// strings.
+#[no_mangle]
+pub unsafe extern "C" fn emerald_rt_redis_set(conn: i64, key: *const c_char, value: *const c_char) {
+  catch_and_raise(move || redis_kv::redis_set(conn, key, value))
+}
+
+/// # Safety
+/// `key`/`value`, if non-null, must point to valid, NUL-terminated C
+/// strings.
+#[no_mangle]
+pub unsafe extern "C" fn emerald_rt_redis_set_ex(
+  conn: i64,
+  key: *const c_char,
+  value: *const c_char,
+  seconds: i64,
+) {
+  catch_and_raise(move || redis_kv::redis_set_ex(conn, key, value, seconds))
+}
+
+/// # Safety
+/// `key`, if non-null, must point to a valid, NUL-terminated C string.
+#[no_mangle]
+pub unsafe extern "C" fn emerald_rt_redis_expire(
+  conn: i64,
+  key: *const c_char,
+  seconds: i64,
+) -> i64 {
+  catch_and_raise(move || redis_kv::redis_expire(conn, key, seconds))
+}
+
+/// # Safety
+/// `key`, if non-null, must point to a valid, NUL-terminated C string.
+#[no_mangle]
+pub unsafe extern "C" fn emerald_rt_redis_del(conn: i64, key: *const c_char) -> i64 {
+  catch_and_raise(move || redis_kv::redis_del(conn, key))
+}
+
+/// # Safety
+/// `key`, if non-null, must point to a valid, NUL-terminated C string.
+#[no_mangle]
+pub unsafe extern "C" fn emerald_rt_redis_exists(conn: i64, key: *const c_char) -> i64 {
+  catch_and_raise(move || redis_kv::redis_exists(conn, key))
+}
+
+/// # Safety
+/// `key`, if non-null, must point to a valid, NUL-terminated C string.
+#[no_mangle]
+pub unsafe extern "C" fn emerald_rt_redis_incr(conn: i64, key: *const c_char) -> i64 {
+  catch_and_raise(move || redis_kv::redis_incr(conn, key))
+}
+
+/// # Safety
+/// `key`, if non-null, must point to a valid, NUL-terminated C string.
+#[no_mangle]
+pub unsafe extern "C" fn emerald_rt_redis_incr_by(
+  conn: i64,
+  key: *const c_char,
+  delta: i64,
+) -> i64 {
+  catch_and_raise(move || redis_kv::redis_incr_by(conn, key, delta))
+}
+
+/// # Safety
+/// `key`/`value`, if non-null, must point to valid, NUL-terminated C
+/// strings.
+#[no_mangle]
+pub unsafe extern "C" fn emerald_rt_redis_lpush(
+  conn: i64,
+  key: *const c_char,
+  value: *const c_char,
+) -> i64 {
+  catch_and_raise(move || redis_kv::redis_lpush(conn, key, value))
+}
+
+/// # Safety
+/// `key`/`value`, if non-null, must point to valid, NUL-terminated C
+/// strings.
+#[no_mangle]
+pub unsafe extern "C" fn emerald_rt_redis_rpush(
+  conn: i64,
+  key: *const c_char,
+  value: *const c_char,
+) -> i64 {
+  catch_and_raise(move || redis_kv::redis_rpush(conn, key, value))
+}
+
+/// # Safety
+/// `key`, if non-null, must point to a valid, NUL-terminated C string.
+#[no_mangle]
+pub unsafe extern "C" fn emerald_rt_redis_lrange(
+  conn: i64,
+  key: *const c_char,
+  start: i64,
+  stop: i64,
+) -> *const c_void {
+  catch_and_raise(move || redis_kv::redis_lrange(conn, key, start, stop))
+}
+
+/// # Safety
+/// `key`, if non-null, must point to a valid, NUL-terminated C string.
+#[no_mangle]
+pub unsafe extern "C" fn emerald_rt_redis_llen(conn: i64, key: *const c_char) -> i64 {
+  catch_and_raise(move || redis_kv::redis_llen(conn, key))
+}
+
+/// # Safety
+/// `key`/`field`/`value`, if non-null, must point to valid,
+/// NUL-terminated C strings.
+#[no_mangle]
+pub unsafe extern "C" fn emerald_rt_redis_hset(
+  conn: i64,
+  key: *const c_char,
+  field: *const c_char,
+  value: *const c_char,
+) {
+  catch_and_raise(move || redis_kv::redis_hset(conn, key, field, value))
+}
+
+/// # Safety
+/// `key`/`field`, if non-null, must point to valid, NUL-terminated C
+/// strings.
+#[no_mangle]
+pub unsafe extern "C" fn emerald_rt_redis_hget(
+  conn: i64,
+  key: *const c_char,
+  field: *const c_char,
+) -> *const c_char {
+  catch_and_raise(move || redis_kv::redis_hget(conn, key, field))
+}
+
+/// # Safety
+/// `key`, if non-null, must point to a valid, NUL-terminated C string.
+#[no_mangle]
+pub unsafe extern "C" fn emerald_rt_redis_hgetall(conn: i64, key: *const c_char) -> *const c_void {
+  catch_and_raise(move || redis_kv::redis_hgetall(conn, key))
+}
+
+/// # Safety
+/// `key`/`field`, if non-null, must point to valid, NUL-terminated C
+/// strings.
+#[no_mangle]
+pub unsafe extern "C" fn emerald_rt_redis_hdel(
+  conn: i64,
+  key: *const c_char,
+  field: *const c_char,
+) -> i64 {
+  catch_and_raise(move || redis_kv::redis_hdel(conn, key, field))
+}
+
+/// # Safety
+/// `key`/`member`, if non-null, must point to valid, NUL-terminated C
+/// strings.
+#[no_mangle]
+pub unsafe extern "C" fn emerald_rt_redis_sadd(
+  conn: i64,
+  key: *const c_char,
+  member: *const c_char,
+) -> i64 {
+  catch_and_raise(move || redis_kv::redis_sadd(conn, key, member))
+}
+
+/// # Safety
+/// `key`, if non-null, must point to a valid, NUL-terminated C string.
+#[no_mangle]
+pub unsafe extern "C" fn emerald_rt_redis_smembers(conn: i64, key: *const c_char) -> *const c_void {
+  catch_and_raise(move || redis_kv::redis_smembers(conn, key))
+}
+
+/// # Safety
+/// `key`/`member`, if non-null, must point to valid, NUL-terminated C
+/// strings.
+#[no_mangle]
+pub unsafe extern "C" fn emerald_rt_redis_srem(
+  conn: i64,
+  key: *const c_char,
+  member: *const c_char,
+) -> i64 {
+  catch_and_raise(move || redis_kv::redis_srem(conn, key, member))
+}
+
+/// # Safety
+/// `channel`/`message`, if non-null, must point to valid,
+/// NUL-terminated C strings.
+#[no_mangle]
+pub unsafe extern "C" fn emerald_rt_redis_publish(
+  conn: i64,
+  channel: *const c_char,
+  message: *const c_char,
+) -> i64 {
+  catch_and_raise(move || redis_kv::redis_publish(conn, channel, message))
+}
+
+/// # Safety
+/// `channel`, if non-null, must point to a valid, NUL-terminated C
+/// string.
+#[no_mangle]
+pub unsafe extern "C" fn emerald_rt_redis_subscribe(conn: i64, channel: *const c_char) -> i64 {
+  catch_and_raise(move || redis_kv::redis_subscribe(conn, channel))
+}
+
+/// # Safety
+/// Blocks the calling thread until a message arrives on the subscribed
+/// channel -- see `redis.rs`'s own module doc.
+#[no_mangle]
+pub unsafe extern "C" fn emerald_rt_redis_next_message(pubsub: i64) -> *const c_char {
+  catch_and_raise(move || redis_kv::redis_next_message(pubsub))
+}
+
+/// # Safety
+/// Closing an already-closed or unknown handle is a harmless no-op.
+#[no_mangle]
+pub unsafe extern "C" fn emerald_rt_redis_close_pubsub(pubsub: i64) {
+  catch_and_raise(move || redis_kv::redis_close_pubsub(pubsub))
 }
 
 // Plan 127 (INI Configuration Files): `Ini.parse`/`.load`,

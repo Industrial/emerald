@@ -79,6 +79,35 @@ known official `postgres` image), never to parse an untrusted one.
   `raw: true`, or verify via `cargo nextest`/`cargo test` directly,
   which capture stdout in-process and are immune to this.**
 
+- **`cargo nextest run --workspace` needs a large `TMPDIR` and, on a
+  busy machine, a reduced thread count — the default `threads = "auto"`
+  can fail or wedge the suite for reasons that have nothing to do with
+  the code under test.** `emerald-driver` extracts a **~112 MB**
+  `libemerald_rt_<pid>.a` into `std::env::temp_dir()` for every
+  compiling process (`crates/emerald-driver/src/lib.rs:418`/`:428`, plus
+  per-object temporaries in `cache.rs`), and `compile_and_run` in
+  `crates/emerald-cli/tests/examples.rs` puts each compiled example
+  binary there too. At 32 nextest threads that is ~3.5 GB of `TMPDIR`
+  at once. Two distinct failure modes follow, confirmed by direct A/B
+  testing (2026-10-08, plan 140's own EXECUTE):
+  1. If `/tmp` is a small tmpfs (2 GB on the machine this was found on),
+     it fills and **≈39 completely unrelated tests fail together** —
+     `examples`, `contracts`, `distributed_actors`, `escape_report`,
+     `actor_concurrency`. Every one of them passes in isolation, which
+     is exactly what makes this trap expensive: it reads as a broad
+     regression in the compiler. Fix: `TMPDIR=<repo>/.tmp/nextest-tmp
+     cargo nextest run --workspace`.
+  2. With `TMPDIR` on real disk but still 32 threads, the parallel link
+     steps can **wedge** instead — `emerald` processes sit in `do_wait`
+     at 0% CPU indefinitely under memory pressure, and the run never
+     finishes rather than failing.
+  **Both go away at `-j 6`.** The known-good invocation is:
+  `TMPDIR=<repo>/.tmp/nextest-tmp cargo nextest run --workspace -j 6`
+  (96 seconds for the full 1387-test suite, warm). Like the `ctx_shell`
+  gotcha above, this already produced one false failure report before
+  the cause was found — check `df -h /tmp` and thread count before
+  believing a broad, cross-subsystem test failure.
+
 ## See also
 
 - `.maestro/MAESTRO.md` — read order, lane policy, daily commands

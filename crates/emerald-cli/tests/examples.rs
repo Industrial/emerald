@@ -1214,6 +1214,41 @@ fn mysql_users_em_prints_expected_sequence() {
   assert_eq!(compile_and_run("mysql_users.em"), "Grace\ntrue\n");
 }
 
+// Plan 140 (Redis): the third example in this table needing real
+// infrastructure, for the same reason as `postgres_users.em`/
+// `mysql_users.em` — `redis_counter.em`'s own `Redis.connect` URL
+// (`redis://127.0.0.1:6379`) is a literal, hardcoded string matching
+// this plan's own Concrete Proof verbatim, so this test starts a real,
+// disposable Redis via Docker mapped to that fixed host port.
+// `testcontainers_modules::redis::Redis` needs no auth or database
+// setup of its own (no password, 16 numbered databases, db 0 by
+// default), so unlike the Postgres and MySQL images above there is no
+// `with_host_auth`/`with_db_name`/`with_init_sql` to apply.
+//
+// The example is order-sensitive but not state-sensitive: a fresh
+// container starts empty, so `SET visits 0` + two `INCR` is `2`, and
+// three `RPUSH`es make a three-element list.
+#[test]
+fn redis_counter_em_prints_expected_sequence() {
+  // Reached through `testcontainers_modules::testcontainers::*`, not a
+  // separate direct `testcontainers` dependency — see `emerald-rt`'s own
+  // `Cargo.toml` `testcontainers-modules` row for why.
+  use testcontainers_modules::redis::Redis as RedisImage;
+  use testcontainers_modules::testcontainers::core::IntoContainerPort;
+  use testcontainers_modules::testcontainers::runners::SyncRunner;
+  use testcontainers_modules::testcontainers::ImageExt;
+
+  let _container = RedisImage::default()
+    .with_mapped_port(6379, 6379.tcp())
+    .start()
+    .expect(
+      "failed to start the Redis testcontainer on fixed host port 6379 -- is Docker \
+       running, and is port 6379 already in use locally?",
+    );
+
+  assert_eq!(compile_and_run("redis_counter.em"), "2\nred\ngreen\nblue\n");
+}
+
 // Plan 182 (Structured CLI Flag Parsing): `CliParser.new`/`.flag`/
 // `.option`/`.positional`/`.parse`/`.close`, `CliParseResult#flag`/
 // `#value`/`#positional_value`/`#help_requested`/`#help_text`/

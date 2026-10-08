@@ -5766,6 +5766,38 @@ struct Ctx<'a, 'ctx> {
   mysql_column_float64: FunctionValue<'ctx>,
   mysql_column_boolean: FunctionValue<'ctx>,
   mysql_column_is_null: FunctionValue<'ctx>,
+  /// Plan 140 (Redis) — the same bare-`Int64`-handle convention
+  /// `Sqlite`/`Postgres`/`Mysql` above use. `.get`/`.hget`/
+  /// `.next_message` return a nullable `ptr_ty` turned into a real
+  /// `Option[String]` at the call site; `.lrange`/`.smembers`/`.hgetall`
+  /// return a runtime-allocated `Hash` buffer as a plain `ptr_ty`;
+  /// `.expire`/`.exists` return `i64` 0/1 narrowed to `i1` at the call
+  /// site, like `mysql_column_is_null` immediately above.
+  redis_connect: FunctionValue<'ctx>,
+  redis_close: FunctionValue<'ctx>,
+  redis_get: FunctionValue<'ctx>,
+  redis_set: FunctionValue<'ctx>,
+  redis_set_ex: FunctionValue<'ctx>,
+  redis_expire: FunctionValue<'ctx>,
+  redis_del: FunctionValue<'ctx>,
+  redis_exists: FunctionValue<'ctx>,
+  redis_incr: FunctionValue<'ctx>,
+  redis_incr_by: FunctionValue<'ctx>,
+  redis_lpush: FunctionValue<'ctx>,
+  redis_rpush: FunctionValue<'ctx>,
+  redis_lrange: FunctionValue<'ctx>,
+  redis_llen: FunctionValue<'ctx>,
+  redis_hset: FunctionValue<'ctx>,
+  redis_hget: FunctionValue<'ctx>,
+  redis_hgetall: FunctionValue<'ctx>,
+  redis_hdel: FunctionValue<'ctx>,
+  redis_sadd: FunctionValue<'ctx>,
+  redis_smembers: FunctionValue<'ctx>,
+  redis_srem: FunctionValue<'ctx>,
+  redis_publish: FunctionValue<'ctx>,
+  redis_subscribe: FunctionValue<'ctx>,
+  redis_next_message: FunctionValue<'ctx>,
+  redis_close_pubsub: FunctionValue<'ctx>,
   /// Plan 97 (DNS Resolution) — `Dns.resolve`/`.resolve_all`/
   /// `.resolve_count`/`.configure`, wrapping `hickory-resolver`.
   dns_resolve: FunctionValue<'ctx>,
@@ -8305,6 +8337,110 @@ fn field_ptr<'ctx>(
       .build_in_bounds_gep(context.i8_type(), base_ptr, &[idx], "fieldptr")
       .map_err(|e| e.to_string())
   }
+}
+
+/// Builds a real, tagged `Option[String]` heap value from a nullable
+/// `*const c_char` an `emerald_rt_*` export returned — the `is_null`-
+/// branch-plus-`phi` shape `String.from_cstring` first established and
+/// `Env.get`/`Encoding.decode_strict`/`System.process_name`/`Field.*`
+/// each then open-coded a near-identical copy of.
+///
+/// Factored out here by plan 140, which needs it at three more call
+/// sites (`Redis.get`/`.hget`/`.next_message`) and would otherwise have
+/// made that seven hand-maintained copies of the same twelve basic
+/// blocks. The pre-existing open-coded copies are deliberately left
+/// alone in this plan's own commit and converted separately, so the
+/// refactor is reviewable apart from the feature.
+///
+/// `label` prefixes the emitted block/value names (e.g. `"redisget"`
+/// yields `redisget.some`/`redisget.none`/`redisget.merge`); `origin`
+/// names the caller in the internal-error message if `Option$String` was
+/// somehow not pre-instantiated.
+fn build_option_string_from_nullable_ptr<'ctx>(
+  context: &'ctx Context,
+  builder: &Builder<'ctx>,
+  ptr_val: PointerValue<'ctx>,
+  ctx: &Ctx<'_, 'ctx>,
+  label: &str,
+  origin: &str,
+) -> Result<(BasicValueEnum<'ctx>, ValKind), String> {
+  let enum_name = "Option$String";
+  let layout = ctx.enums.get(enum_name).ok_or_else(|| {
+    format!("codegen: internal error — `Option$String` was not pre-instantiated for {origin}")
+  })?;
+  let some_tag = *layout
+    .variant_tags
+    .get("Some")
+    .ok_or_else(|| "codegen: internal error — `Option$String` has no `Some` variant".to_string())?;
+  let none_tag = *layout
+    .variant_tags
+    .get("None")
+    .ok_or_else(|| "codegen: internal error — `Option$String` has no `None` variant".to_string())?;
+  let size_val = context.i64_type().const_int(layout.size, false);
+  let is_null = builder
+    .build_is_null(ptr_val, &format!("{label}isnull"))
+    .map_err(|e| e.to_string())?;
+
+  let entry_block = builder
+    .get_insert_block()
+    .ok_or("codegen: internal error — no current block")?;
+  let func = entry_block
+    .get_parent()
+    .ok_or("codegen: internal error — block has no parent function")?;
+  let some_block = context.append_basic_block(func, &format!("{label}.some"));
+  let none_block = context.append_basic_block(func, &format!("{label}.none"));
+  let merge_block = context.append_basic_block(func, &format!("{label}.merge"));
+  builder
+    .build_conditional_branch(is_null, none_block, some_block)
+    .map_err(|e| e.to_string())?;
+
+  builder.position_at_end(some_block);
+  let some_alloc = builder
+    .build_call(ctx.alloc, &[size_val.into()], &format!("{label}some"))
+    .map_err(|e| e.to_string())?;
+  let some_ptr = call_result(some_alloc)?.into_pointer_value();
+  let some_tag_ptr = field_ptr(context, builder, some_ptr, 0)?;
+  builder
+    .build_store(some_tag_ptr, context.i64_type().const_int(some_tag, false))
+    .map_err(|e| e.to_string())?;
+  let some_field_ptr = field_ptr(context, builder, some_ptr, 8)?;
+  builder
+    .build_store(some_field_ptr, ptr_val)
+    .map_err(|e| e.to_string())?;
+  let some_end_block = builder
+    .get_insert_block()
+    .ok_or("codegen: internal error — no current block after some")?;
+  builder
+    .build_unconditional_branch(merge_block)
+    .map_err(|e| e.to_string())?;
+
+  builder.position_at_end(none_block);
+  let none_alloc = builder
+    .build_call(ctx.alloc, &[size_val.into()], &format!("{label}none"))
+    .map_err(|e| e.to_string())?;
+  let none_ptr = call_result(none_alloc)?.into_pointer_value();
+  let none_tag_ptr = field_ptr(context, builder, none_ptr, 0)?;
+  builder
+    .build_store(none_tag_ptr, context.i64_type().const_int(none_tag, false))
+    .map_err(|e| e.to_string())?;
+  let none_end_block = builder
+    .get_insert_block()
+    .ok_or("codegen: internal error — no current block after none")?;
+  builder
+    .build_unconditional_branch(merge_block)
+    .map_err(|e| e.to_string())?;
+
+  builder.position_at_end(merge_block);
+  let phi = builder
+    .build_phi(
+      local_llvm_type(context, &ValKind::Ptr),
+      &format!("{label}result"),
+    )
+    .map_err(|e| e.to_string())?;
+  let some_val: BasicValueEnum = some_ptr.into();
+  let none_val: BasicValueEnum = none_ptr.into();
+  phi.add_incoming(&[(&some_val, some_end_block), (&none_val, none_end_block)]);
+  Ok((phi.as_basic_value(), ValKind::Ptr))
 }
 
 /// Plan 74 (enumerable chaining): resolves `recv` down to a plain
@@ -13073,6 +13209,103 @@ fn build_method_call<'ctx>(
           result.into_int_value(),
           context.i64_type().const_int(0, false),
           "mysqlboolnarrow",
+        )
+        .map_err(|e| e.to_string())?;
+      return Ok((is_true.into(), ValKind::Bool));
+    }
+    return Ok((result, ret_kind));
+  }
+
+  // Plan 140's Decision log: `Redis.*` — the same reserved-namespace,
+  // bare-`Int64`-handle static-call shape `Sqlite`/`Postgres`/`Mysql`
+  // above use. Three structural differences from them, each matching a
+  // real difference in Redis's own reply model:
+  //   * `.get`/`.hget`/`.next_message` come back as a nullable
+  //     `*const c_char` and are turned into a real `Option[String]` here
+  //     via `build_option_string_from_nullable_ptr` (the `Env.get`
+  //     shape, factored out by this plan);
+  //   * `.lrange`/`.smembers`/`.hgetall` return a real `Hash` buffer the
+  //     runtime allocated, passed straight through as `ValKind::Ptr`;
+  //   * `.expire`/`.exists` are `Boolean`, narrowed from the plain
+  //     `i64` 0/1 the runtime returns exactly as `Mysql.column_is_null`
+  //     already is.
+  if recv_name == "Redis" {
+    let mut call_args: Vec<inkwell::values::BasicMetadataValueEnum> =
+      Vec::with_capacity(args.len());
+    for a in args {
+      let (v, _) = build_expr(
+        context,
+        builder,
+        a,
+        vars,
+        local_classes,
+        local_array_elem_types,
+        ctx,
+      )?;
+      call_args.push(v.into());
+    }
+    let void_fv = match method {
+      "close" => Some(ctx.redis_close),
+      "close_pubsub" => Some(ctx.redis_close_pubsub),
+      "set" => Some(ctx.redis_set),
+      "set_ex" => Some(ctx.redis_set_ex),
+      "hset" => Some(ctx.redis_hset),
+      _ => None,
+    };
+    if let Some(fv) = void_fv {
+      builder
+        .build_call(fv, &call_args, "redisstatictmp")
+        .map_err(|e| e.to_string())?;
+      return Ok((context.i64_type().const_int(0, false).into(), ValKind::Void));
+    }
+    let (fv, ret_kind) = match method {
+      "connect" => (ctx.redis_connect, ValKind::Int64),
+      "get" => (ctx.redis_get, ValKind::Ptr),
+      "expire" => (ctx.redis_expire, ValKind::Int64),
+      "del" => (ctx.redis_del, ValKind::Int64),
+      "exists" => (ctx.redis_exists, ValKind::Int64),
+      "incr" => (ctx.redis_incr, ValKind::Int64),
+      "incr_by" => (ctx.redis_incr_by, ValKind::Int64),
+      "lpush" => (ctx.redis_lpush, ValKind::Int64),
+      "rpush" => (ctx.redis_rpush, ValKind::Int64),
+      "lrange" => (ctx.redis_lrange, ValKind::Ptr),
+      "llen" => (ctx.redis_llen, ValKind::Int64),
+      "hget" => (ctx.redis_hget, ValKind::Ptr),
+      "hgetall" => (ctx.redis_hgetall, ValKind::Ptr),
+      "hdel" => (ctx.redis_hdel, ValKind::Int64),
+      "sadd" => (ctx.redis_sadd, ValKind::Int64),
+      "smembers" => (ctx.redis_smembers, ValKind::Ptr),
+      "srem" => (ctx.redis_srem, ValKind::Int64),
+      "publish" => (ctx.redis_publish, ValKind::Int64),
+      "subscribe" => (ctx.redis_subscribe, ValKind::Int64),
+      "next_message" => (ctx.redis_next_message, ValKind::Ptr),
+      other => {
+        return Err(format!(
+          "codegen: unsupported Redis static method `{other}`"
+        ))
+      }
+    };
+    let call = builder
+      .build_call(fv, &call_args, "redisstatictmp")
+      .map_err(|e| e.to_string())?;
+    let result = call_result(call)?;
+    if matches!(method, "get" | "hget" | "next_message") {
+      return build_option_string_from_nullable_ptr(
+        context,
+        builder,
+        result.into_pointer_value(),
+        ctx,
+        &format!("redis{method}"),
+        &format!("`Redis.{method}`"),
+      );
+    }
+    if matches!(method, "expire" | "exists") {
+      let is_true = builder
+        .build_int_compare(
+          IntPredicate::NE,
+          result.into_int_value(),
+          context.i64_type().const_int(0, false),
+          "redisboolnarrow",
         )
         .map_err(|e| e.to_string())?;
       return Ok((is_true.into(), ValKind::Bool));
@@ -26889,6 +27122,141 @@ fn compile_to_object_impl(
     i64_ty.fn_type(&[i64_ty.into(), i64_ty.into()], false),
     Some(Linkage::External),
   );
+  // Plan 140 (Redis).
+  let redis_connect = module.add_function(
+    "emerald_rt_redis_connect",
+    i64_ty.fn_type(&[ptr_ty.into()], false),
+    Some(Linkage::External),
+  );
+  let redis_close = module.add_function(
+    "emerald_rt_redis_close",
+    void_ty.fn_type(&[i64_ty.into()], false),
+    Some(Linkage::External),
+  );
+  let redis_get = module.add_function(
+    "emerald_rt_redis_get",
+    ptr_ty.fn_type(&[i64_ty.into(), ptr_ty.into()], false),
+    Some(Linkage::External),
+  );
+  let redis_set = module.add_function(
+    "emerald_rt_redis_set",
+    void_ty.fn_type(&[i64_ty.into(), ptr_ty.into(), ptr_ty.into()], false),
+    Some(Linkage::External),
+  );
+  let redis_set_ex = module.add_function(
+    "emerald_rt_redis_set_ex",
+    void_ty.fn_type(
+      &[i64_ty.into(), ptr_ty.into(), ptr_ty.into(), i64_ty.into()],
+      false,
+    ),
+    Some(Linkage::External),
+  );
+  let redis_expire = module.add_function(
+    "emerald_rt_redis_expire",
+    i64_ty.fn_type(&[i64_ty.into(), ptr_ty.into(), i64_ty.into()], false),
+    Some(Linkage::External),
+  );
+  let redis_del = module.add_function(
+    "emerald_rt_redis_del",
+    i64_ty.fn_type(&[i64_ty.into(), ptr_ty.into()], false),
+    Some(Linkage::External),
+  );
+  let redis_exists = module.add_function(
+    "emerald_rt_redis_exists",
+    i64_ty.fn_type(&[i64_ty.into(), ptr_ty.into()], false),
+    Some(Linkage::External),
+  );
+  let redis_incr = module.add_function(
+    "emerald_rt_redis_incr",
+    i64_ty.fn_type(&[i64_ty.into(), ptr_ty.into()], false),
+    Some(Linkage::External),
+  );
+  let redis_incr_by = module.add_function(
+    "emerald_rt_redis_incr_by",
+    i64_ty.fn_type(&[i64_ty.into(), ptr_ty.into(), i64_ty.into()], false),
+    Some(Linkage::External),
+  );
+  let redis_lpush = module.add_function(
+    "emerald_rt_redis_lpush",
+    i64_ty.fn_type(&[i64_ty.into(), ptr_ty.into(), ptr_ty.into()], false),
+    Some(Linkage::External),
+  );
+  let redis_rpush = module.add_function(
+    "emerald_rt_redis_rpush",
+    i64_ty.fn_type(&[i64_ty.into(), ptr_ty.into(), ptr_ty.into()], false),
+    Some(Linkage::External),
+  );
+  let redis_lrange = module.add_function(
+    "emerald_rt_redis_lrange",
+    ptr_ty.fn_type(
+      &[i64_ty.into(), ptr_ty.into(), i64_ty.into(), i64_ty.into()],
+      false,
+    ),
+    Some(Linkage::External),
+  );
+  let redis_llen = module.add_function(
+    "emerald_rt_redis_llen",
+    i64_ty.fn_type(&[i64_ty.into(), ptr_ty.into()], false),
+    Some(Linkage::External),
+  );
+  let redis_hset = module.add_function(
+    "emerald_rt_redis_hset",
+    void_ty.fn_type(
+      &[i64_ty.into(), ptr_ty.into(), ptr_ty.into(), ptr_ty.into()],
+      false,
+    ),
+    Some(Linkage::External),
+  );
+  let redis_hget = module.add_function(
+    "emerald_rt_redis_hget",
+    ptr_ty.fn_type(&[i64_ty.into(), ptr_ty.into(), ptr_ty.into()], false),
+    Some(Linkage::External),
+  );
+  let redis_hgetall = module.add_function(
+    "emerald_rt_redis_hgetall",
+    ptr_ty.fn_type(&[i64_ty.into(), ptr_ty.into()], false),
+    Some(Linkage::External),
+  );
+  let redis_hdel = module.add_function(
+    "emerald_rt_redis_hdel",
+    i64_ty.fn_type(&[i64_ty.into(), ptr_ty.into(), ptr_ty.into()], false),
+    Some(Linkage::External),
+  );
+  let redis_sadd = module.add_function(
+    "emerald_rt_redis_sadd",
+    i64_ty.fn_type(&[i64_ty.into(), ptr_ty.into(), ptr_ty.into()], false),
+    Some(Linkage::External),
+  );
+  let redis_smembers = module.add_function(
+    "emerald_rt_redis_smembers",
+    ptr_ty.fn_type(&[i64_ty.into(), ptr_ty.into()], false),
+    Some(Linkage::External),
+  );
+  let redis_srem = module.add_function(
+    "emerald_rt_redis_srem",
+    i64_ty.fn_type(&[i64_ty.into(), ptr_ty.into(), ptr_ty.into()], false),
+    Some(Linkage::External),
+  );
+  let redis_publish = module.add_function(
+    "emerald_rt_redis_publish",
+    i64_ty.fn_type(&[i64_ty.into(), ptr_ty.into(), ptr_ty.into()], false),
+    Some(Linkage::External),
+  );
+  let redis_subscribe = module.add_function(
+    "emerald_rt_redis_subscribe",
+    i64_ty.fn_type(&[i64_ty.into(), ptr_ty.into()], false),
+    Some(Linkage::External),
+  );
+  let redis_next_message = module.add_function(
+    "emerald_rt_redis_next_message",
+    ptr_ty.fn_type(&[i64_ty.into()], false),
+    Some(Linkage::External),
+  );
+  let redis_close_pubsub = module.add_function(
+    "emerald_rt_redis_close_pubsub",
+    void_ty.fn_type(&[i64_ty.into()], false),
+    Some(Linkage::External),
+  );
   // Plan 97 (DNS Resolution).
   let dns_resolve = module.add_function(
     "emerald_rt_dns_resolve",
@@ -29054,6 +29422,31 @@ fn compile_to_object_impl(
     mysql_column_float64,
     mysql_column_boolean,
     mysql_column_is_null,
+    redis_connect,
+    redis_close,
+    redis_get,
+    redis_set,
+    redis_set_ex,
+    redis_expire,
+    redis_del,
+    redis_exists,
+    redis_incr,
+    redis_incr_by,
+    redis_lpush,
+    redis_rpush,
+    redis_lrange,
+    redis_llen,
+    redis_hset,
+    redis_hget,
+    redis_hgetall,
+    redis_hdel,
+    redis_sadd,
+    redis_smembers,
+    redis_srem,
+    redis_publish,
+    redis_subscribe,
+    redis_next_message,
+    redis_close_pubsub,
     dns_resolve,
     dns_resolve_all,
     dns_resolve_count,

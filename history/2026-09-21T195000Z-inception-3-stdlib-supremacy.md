@@ -388,7 +388,14 @@ via `clap`/`config`, so the lock needed no change at all). Still open in
 this tier as of this line — 140 (Redis), 143 (S3), 148 (file locking), 149
 (fs watching), 151 (signal handling), 158 (markdown), 169 (metrics), 170
 (OpenTelemetry), 171 (templating), 176 (SMTP), 188 (graph algorithms): 11
-plans.
+plans. **140 (Redis) shipped later the same day** —
+`crates/emerald-rt/src/redis.rs`, 24 `Redis.*` intrinsics wrapping the
+synchronous side of `redis` 1.7.1; see plan 140's own "Update (EXECUTE)"
+section for the three real deviations reading `redis-rs`'s source
+forced, the most consequential being that `Connection::as_pubsub()` —
+the API `leaf-pubsub` names — clears its subscriptions on `Drop` and so
+cannot implement a persistent subscription at all. Open in this tier
+after it: 143, 148, 149, 151, 158, 169, 170, 171, 176, 188 — 10 plans.
 
 ### 5.D Specialized / stretch (real, honestly narrow — unchanged from the batch's own self-assessment)
 
