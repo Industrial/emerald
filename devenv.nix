@@ -8,6 +8,10 @@
   name = "project-template";
 
   # Shared modules from `.cursor/nix` — defaults are off; enable what this repo needs.
+  # blaze is available to run by hand; this workspace is NOT on it. See
+  # .tmp/blaze-handoff.md for the blocker. Do not point moon's :check,
+  # :build or :test at blaze here until that blocker is gone.
+  cursor.features.program-blaze.enable = true;
   cursor.features.program-moon.enable = true;
   cursor.features.program-lean-ctx.enable = true;
   cursor.features.program-roam-code.enable = true;
