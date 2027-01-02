@@ -17,7 +17,7 @@
 //! entry points alone don't cover.
 
 use emerald_parser::{ParseError, Program};
-use id_effect::{run_blocking, Effect};
+use id_effect::{from_result, succeed, suspend, Cause, Effect};
 use std::path::{Path, PathBuf};
 use std::process::{self, Command};
 
@@ -55,10 +55,47 @@ pub enum DriverError {
   Require(String),
 }
 
-fn parse_stage(source: String, name: String) -> Effect<Program, DriverError, ()> {
-  Effect::new(move |_env: &mut ()| {
-    emerald_parser::parse_named(&source, &name).map_err(DriverError::Parse)
-  })
+/// A pipeline stage: `f` runs when the effect runs (not when it is
+/// built), and its `Result` becomes the effect's success or typed failure.
+fn stage<A: Send + 'static>(
+  f: impl FnOnce() -> Result<A, DriverError> + Send + 'static,
+) -> Effect<A, DriverError> {
+  suspend(move || from_result(f()))
+}
+
+/// Runs a pipeline to completion and returns its `Result`. The effect is
+/// run on its own OS thread because `Effect::block_on` refuses to run
+/// inside an async context (`emerald-mcp` calls this driver from tokio
+/// tasks). A panic inside a stage is re-raised here, as it was when the
+/// pipeline ran inline.
+fn run<A: Send + 'static>(pipeline: Effect<A, DriverError>) -> Result<A, DriverError> {
+  let exit = std::thread::scope(|s| {
+    s.spawn(move || pipeline.block_on())
+      .join()
+      .unwrap_or_else(|payload| std::panic::resume_unwind(payload))
+  });
+  match exit.into_result() {
+    Ok(a) => Ok(a),
+    Err(cause) => Err(into_driver_error(cause)),
+  }
+}
+
+fn into_driver_error(cause: Cause<DriverError>) -> DriverError {
+  match cause {
+    Cause::Fail(e) => e,
+    Cause::Die(defect) => match defect.take_payload() {
+      Some(payload) => std::panic::resume_unwind(payload),
+      None => panic!("{}", defect.message()),
+    },
+    Cause::Interrupt(fiber) => panic!("driver pipeline interrupted ({fiber:?})"),
+    // The pipeline is a plain sequential chain of `flat_map`s; a compound
+    // cause can only wrap the one failure it stopped on.
+    Cause::Both(left, _) | Cause::Then(left, _) => into_driver_error(*left),
+  }
+}
+
+fn parse_stage(source: String, name: String) -> Effect<Program, DriverError> {
+  stage(move || emerald_parser::parse_named(&source, &name).map_err(DriverError::Parse))
 }
 
 // Plan 61's Decision log: `expand_derives` runs here, right before
@@ -72,8 +109,8 @@ fn parse_stage(source: String, name: String) -> Effect<Program, DriverError, ()>
 // gap this doesn't cover — it can't mutate its caller's `Program` by
 // design, so a `derive Comparable` class checked only that way won't yet
 // see its synthesized `==`.
-fn check_stage(mut program: Program) -> Effect<Program, DriverError, ()> {
-  Effect::new(move |_env: &mut ()| {
+fn check_stage(mut program: Program) -> Effect<Program, DriverError> {
+  stage(move || {
     if let Err(e) = emerald_parser::expand_derives(&mut program) {
       // `Diagnostic::new` is crate-private to `emerald-sema` — its two
       // fields are `pub`, so a plain struct literal is the real,
@@ -116,7 +153,7 @@ fn codegen_stage(
   obj_path: PathBuf,
   source_info: Option<(String, String)>,
   comptime_step_limit: Option<u64>,
-) -> Effect<PathBuf, DriverError, ()> {
+) -> Effect<PathBuf, DriverError> {
   codegen_stage_with_target(
     program,
     obj_path,
@@ -138,8 +175,8 @@ fn codegen_stage_with_target(
   source_info: Option<(String, String)>,
   comptime_step_limit: Option<u64>,
   target: emerald_codegen::CodegenTarget,
-) -> Effect<PathBuf, DriverError, ()> {
-  Effect::new(move |_env: &mut ()| {
+) -> Effect<PathBuf, DriverError> {
+  stage(move || {
     let result = match &source_info {
       Some((source, name)) => emerald_codegen::compile_to_object_with_target(
         &program,
@@ -217,8 +254,8 @@ static RUNTIME_ARCHIVE_WASM32_WASI: &[u8] =
 /// about (harmless but avoidable) DT_TEXTREL relocations. The object
 /// file and the extracted runtime archive are both removed once
 /// linking is attempted, success or failure.
-fn link_stage(obj_path: PathBuf, output_path: PathBuf) -> Effect<(), DriverError, ()> {
-  Effect::new(move |_env: &mut ()| link(obj_path.clone(), output_path.clone()))
+fn link_stage(obj_path: PathBuf, output_path: PathBuf) -> Effect<(), DriverError> {
+  stage(move || link(obj_path, output_path))
 }
 
 /// Plan 59: `link_stage`'s own generalized sibling — threads
@@ -230,10 +267,8 @@ fn link_stage_with_libs(
   obj_path: PathBuf,
   output_path: PathBuf,
   extra_libs: Vec<String>,
-) -> Effect<(), DriverError, ()> {
-  Effect::new(move |_env: &mut ()| {
-    link_with_libs(obj_path.clone(), output_path.clone(), &extra_libs)
-  })
+) -> Effect<(), DriverError> {
+  stage(move || link_with_libs(obj_path.clone(), output_path.clone(), &extra_libs))
 }
 
 /// Plan 59: the real, pure argument-list builder behind `link_with_
@@ -379,8 +414,8 @@ fn link_stage_with_target(
   output_path: PathBuf,
   extra_libs: Vec<String>,
   target: emerald_codegen::CodegenTarget,
-) -> Effect<(), DriverError, ()> {
-  Effect::new(move |_env: &mut ()| {
+) -> Effect<(), DriverError> {
+  stage(move || {
     link_with_libs_and_target(obj_path.clone(), output_path.clone(), &extra_libs, target)
   })
 }
@@ -455,7 +490,7 @@ pub fn link_with_libs(
 /// no filesystem write of any kind.
 pub fn check(source: &str, name: &str) -> Result<(), DriverError> {
   let pipeline = parse_stage(source.to_string(), name.to_string()).flat_map(check_stage);
-  run_blocking(pipeline, ()).map(|_program| ())
+  run(pipeline).map(|_program| ())
 }
 
 /// The full pipeline: parse, check, codegen, link — writes a real
@@ -468,7 +503,7 @@ pub fn compile(source: &str, name: &str, output_path: &Path) -> Result<(), Drive
     .flat_map(check_stage)
     .flat_map(move |program| codegen_stage(program, obj_path, source_info, None))
     .flat_map(move |obj_path| link_stage(obj_path, output_path));
-  run_blocking(pipeline, ())
+  run(pipeline)
 }
 
 /// Plan 64's `leaf-cli-target-flag-and-linking`: identical to
@@ -491,7 +526,7 @@ pub fn compile_with_target(
       codegen_stage_with_target(program, obj_path, source_info, None, target)
     })
     .flat_map(move |obj_path| link_stage_with_target(obj_path, output_path, Vec::new(), target));
-  run_blocking(pipeline, ())
+  run(pipeline)
 }
 
 /// Plan 61's Decision log: identical to `compile`, except `limit`
@@ -511,7 +546,7 @@ pub fn compile_with_comptime_step_limit(
     .flat_map(check_stage)
     .flat_map(move |program| codegen_stage(program, obj_path, source_info, Some(limit)))
     .flat_map(move |obj_path| link_stage(obj_path, output_path));
-  run_blocking(pipeline, ())
+  run(pipeline)
 }
 
 /// Plan 47's `leaf-test-runner`: parses + checks `source` exactly like
@@ -528,18 +563,16 @@ pub fn compile_test(source: &str, name: &str, output_path: &Path) -> Result<usiz
     .flat_map(move |program| codegen_test_stage(program, obj_path))
     .flat_map(move |(obj_path, count)| {
       let output_path = output_path.clone();
-      link_stage(obj_path, output_path).flat_map(move |()| {
-        Effect::new(move |_env: &mut ()| -> Result<usize, DriverError> { Ok(count) })
-      })
+      link_stage(obj_path, output_path).flat_map(move |()| succeed(count))
     });
-  run_blocking(pipeline, ())
+  run(pipeline)
 }
 
 fn codegen_test_stage(
   program: Program,
   obj_path: PathBuf,
-) -> Effect<(PathBuf, usize), DriverError, ()> {
-  Effect::new(move |_env: &mut ()| {
+) -> Effect<(PathBuf, usize), DriverError> {
+  stage(move || {
     emerald_codegen::compile_test_harness(&program, &obj_path)
       .map(|count| (obj_path.clone(), count))
       .map_err(DriverError::Codegen)
@@ -564,18 +597,16 @@ pub fn compile_benchmark(
     .flat_map(move |program| codegen_benchmark_stage(program, obj_path))
     .flat_map(move |(obj_path, count)| {
       let output_path = output_path.clone();
-      link_stage(obj_path, output_path).flat_map(move |()| {
-        Effect::new(move |_env: &mut ()| -> Result<usize, DriverError> { Ok(count) })
-      })
+      link_stage(obj_path, output_path).flat_map(move |()| succeed(count))
     });
-  run_blocking(pipeline, ())
+  run(pipeline)
 }
 
 fn codegen_benchmark_stage(
   program: Program,
   obj_path: PathBuf,
-) -> Effect<(PathBuf, usize), DriverError, ()> {
-  Effect::new(move |_env: &mut ()| {
+) -> Effect<(PathBuf, usize), DriverError> {
+  stage(move || {
     emerald_codegen::compile_benchmark_harness(&program, &obj_path)
       .map(|count| (obj_path.clone(), count))
       .map_err(DriverError::Codegen)
@@ -605,7 +636,7 @@ pub fn compile_program(program: Program, output_path: &Path) -> Result<(), Drive
   let pipeline = check_stage(program)
     .flat_map(move |program| codegen_stage(program, obj_path, None, None))
     .flat_map(move |obj_path| link_stage(obj_path, output_path));
-  run_blocking(pipeline, ())
+  run(pipeline)
 }
 
 /// Plan 59: `compile_program`'s own generalized sibling — threads
@@ -623,7 +654,7 @@ pub fn compile_program_with_libs(
   let pipeline = check_stage(program)
     .flat_map(move |program| codegen_stage(program, obj_path, None, None))
     .flat_map(move |obj_path| link_stage_with_libs(obj_path, output_path, extra_libs));
-  run_blocking(pipeline, ())
+  run(pipeline)
 }
 
 /// Plan 64's `leaf-cli-target-flag-and-linking`: identical to
@@ -645,7 +676,7 @@ pub fn compile_program_with_libs_and_target(
   let pipeline = check_stage(program)
     .flat_map(move |program| codegen_stage_with_target(program, obj_path, None, None, target))
     .flat_map(move |obj_path| link_stage_with_target(obj_path, output_path, extra_libs, target));
-  run_blocking(pipeline, ())
+  run(pipeline)
 }
 
 // Plan 48's `leaf-query-cache-core`/`leaf-require-graph-cache-keys`:
