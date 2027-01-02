@@ -8,7 +8,7 @@ license.workspace = true
 emerald-parser = { path = "../emerald-parser" }
 emerald-sema = { path = "../emerald-sema" }
 emerald-codegen = { path = "../emerald-codegen" }
-id_effect = "0.4"
+id_effect = "0.15.0"
 blake3 = "1.8"
 # Plan 91: not actually called from this crate's own Rust source — no
 # `emerald-rt` symbol is ever referenced here. Declared as an ordinary
