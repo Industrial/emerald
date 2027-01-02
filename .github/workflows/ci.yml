@@ -19,6 +19,9 @@ on:
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
+# moon diffs against MOON_BASE; a shallow PR checkout has no local `main`.
+env:
+  MOON_BASE: HEAD
 jobs:
   ci-format:
     name: Format (fail on change)
