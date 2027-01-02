@@ -25,6 +25,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          submodules: recursive
       - uses: DeterminateSystems/nix-installer-action@main
       - run: nix profile install --inputs-from . nixpkgs#devenv
       - name: devenv shell -- moon run :ci-format
@@ -34,6 +36,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          submodules: recursive
       - uses: DeterminateSystems/nix-installer-action@main
       - run: nix profile install --inputs-from . nixpkgs#devenv
       - name: devenv shell -- moon run :format :check :lint :build :test :audit :check-docs
