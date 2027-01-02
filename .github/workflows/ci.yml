@@ -26,13 +26,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: DeterminateSystems/nix-installer-action@main
+      - run: nix profile install --inputs-from . nixpkgs#devenv
       - name: devenv shell -- moon run :ci-format
-        run: nix develop --command bash -c "devenv shell -- moon run :ci-format"
+        run: devenv shell -- moon run :ci-format
   pipeline:
     name: format, check, lint, build, test, audit, check-docs
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: DeterminateSystems/nix-installer-action@main
+      - run: nix profile install --inputs-from . nixpkgs#devenv
       - name: devenv shell -- moon run :format :check :lint :build :test :audit :check-docs
-        run: nix develop --command bash -c "devenv shell -- moon run :format :check :lint :build :test :audit :check-docs"
+        run: devenv shell -- moon run :format :check :lint :build :test :audit :check-docs
