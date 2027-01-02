@@ -26,10 +26,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: DeterminateSystems/nix-installer-action@main
-      - uses: cachix/cachix-action@v16
-        with:
-          name: project-template
-          skipPush: true
       - name: devenv shell -- moon run :ci-format
         run: nix develop --command bash -c "devenv shell -- moon run :ci-format"
   pipeline:
@@ -38,9 +34,5 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: DeterminateSystems/nix-installer-action@main
-      - uses: cachix/cachix-action@v16
-        with:
-          name: project-template
-          skipPush: true
       - name: devenv shell -- moon run :format :check :lint :build :test :audit :check-docs
         run: nix develop --command bash -c "devenv shell -- moon run :format :check :lint :build :test :audit :check-docs"
